@@ -634,6 +634,8 @@ begin
   FreeAndNil(Tex_Background);
 
   // reset video playback engine
+  // OnHide is not called between medley songs, so the previous clip has to be dropped here
+  fVideoClip := nil;
   fCurrentVideo := nil;
 
   // FIXME: sets path and filename to ''

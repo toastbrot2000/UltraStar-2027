@@ -24,6 +24,8 @@
  *
  * UltraStar 2027: reopening a lost output device (CheckOutputDevice) is taken over
  * from UltraStar Deluxe pull request #1533 by basisbit, commit c3a953b8, GPL-2.0-or-later.
+ * Not blocking while Windows has no output at all is taken over from UltraStar
+ * Community Edition, commit 48ca253e by Daniel Gruss, GPL-2.0-or-later.
  *}
 
 unit UAudioPlayback_SDL;
@@ -234,12 +236,21 @@ begin
   if (UInt32(SDL_GetTicks() - LastReopenTicks) < REOPEN_INTERVAL_MS) then
     Exit;
 
-  LastReopenTicks := SDL_GetTicks();
+  {$IFDEF MSWINDOWS}
+  // WASAPI can block the main thread for seconds waiting for a missing
+  // default endpoint. Poll for outputs until one is available again.
+  if SDL_GetNumAudioDevices(0) = 0 then
+  begin
+    LastReopenTicks := SDL_GetTicks();
+    Exit;
+  end;
+  {$ENDIF}
   Inc(ReopenAttempts);
 
   // no changes allowed: SDL converts to the format the mixer works with
   Spec := DeviceSpec;
   NewDeviceID := SDL_OpenAudioDevice(nil, 0, @Spec, nil, 0);
+  LastReopenTicks := SDL_GetTicks();
   if (NewDeviceID = 0) then
   begin
     if (ReopenAttempts = 1) then

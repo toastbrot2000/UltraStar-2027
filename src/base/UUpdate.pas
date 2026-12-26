@@ -207,13 +207,6 @@ begin
     Result := Result + LowerCase(IntToHex(B, 2));
 end;
 
-function TUpdateThread.Loading(Done, Total: int64): boolean;
-begin
-  if (fTarget <> '') and (Total > 0) then
-    fLoaded := Done * 100 div Total;
-  Result := not Terminated;
-end;
-
 // only https, or the test stand-in on this computer; nothing but 200 counts
 function UpdateGet(const Url: string; Dest: TStream; Limit: int64; Progress: TWebProgress): boolean;
 var
@@ -266,6 +259,13 @@ begin
   Result := false; // there is no installer for other systems
 end;
 {$ENDIF}
+
+function TUpdateThread.Loading(Done, Total: int64): boolean;
+begin
+  if (fTarget <> '') and (Total > 0) then
+    fLoaded := Done * 100 div Total;
+  Result := not Terminated;
+end;
 
 function TUpdateThread.Get(const Url: string; Dest: TStream; Limit: int64): boolean;
 begin

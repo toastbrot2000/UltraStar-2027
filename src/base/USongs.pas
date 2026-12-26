@@ -315,6 +315,15 @@ begin
   Log.LogStatus(Format('%d songs loaded', [SongList.Count]), 'TSongs.ReloadSongList');
 end;
 
+// texts that come with songs and are no song files: licence, readme, credits
+function IsNoSong(const FileName: IPath): boolean;
+var
+  N: string;
+begin
+  N := LowerCase(FileName.ToUTF8);
+  Result := (N = 'license.txt') or (N = 'licence.txt') or (N = 'readme.txt') or (N = 'credits.txt');
+end;
+
 procedure TSongs.FindFilesByExtension(const Dir: IPath; const Ext: IPath; Recursive: Boolean; var Files: TPathDynArray);
 var
   DirList: TPathDynArray;
@@ -338,7 +347,7 @@ begin
     begin
       FileInfo := Iter.Next;
       FileName := FileInfo.Name;
-      if ((FileInfo.Attr and faDirectory) = 0) and Ext.Equals(FileName.GetExtension(), true) then
+      if ((FileInfo.Attr and faDirectory) = 0) and Ext.Equals(FileName.GetExtension(), true) and not IsNoSong(FileName) then
       begin
         Log.LogDebug('Found file ' + DirList[DirIndex].Append(FileName).ToWide, 'TSongs.FindFilesByExtension');
         SetLength(Files, Length(Files) + 1);

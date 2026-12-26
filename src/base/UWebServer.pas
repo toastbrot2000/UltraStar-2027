@@ -92,6 +92,9 @@ uses
   Windows,
   WinSock2,
   {$ENDIF}
+  {$IFDEF UNIX}
+  BaseUnix,
+  {$ENDIF}
   SysUtils,
   Sockets,
   ULog;

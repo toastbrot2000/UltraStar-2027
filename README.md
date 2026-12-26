@@ -36,7 +36,7 @@ If that's not for you at all, have a look at [UltraStar Community Edition](https
 ![TV on a living room wall showing two singers' notes, scores and lyrics, Christmas tree on the left](docs/screenshots/living-room.jpg)
 
 ### Good to know
-- Built and played on one Windows 11 PC. It does not build on Linux yet, macOS is untested.
+- Built and played on one Windows 11 PC. Builds on Linux (checked on Ubuntu 24.04 on every change), macOS is untested. Nobody has played it on Linux yet.
 - Songs are not included. Separate programs by others can load them, for example [UltraStar CLI Plus](https://github.com/rubensflinco/UltraStar-CLI-Plus). Only load songs whose rights allow it, you are responsible for that yourself.
 - More: [phones and relay](docs/phones.md), [settings in config.ini](docs/settings.md), [building it yourself](docs/building.md), [design](docs/DESIGN.md).
 

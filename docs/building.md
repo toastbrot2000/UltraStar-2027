@@ -8,7 +8,20 @@
 
 Tests: `test/run.sh`, or `make test` after configuring. They need no display and no microphone.
 
-The way of the original, which also builds all libraries, is in [COMPILING.md](COMPILING.md). The build on GitHub is the original's and has not been tried for this fork, it only starts by hand.
+## Building on Linux
+
+On Ubuntu 24.04:
+
+```sh
+sudo apt-get install fpc autoconf automake pkg-config make libsdl2-dev libsdl2-image-dev \
+  libfreetype-dev libsqlite3-dev libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev
+./autogen.sh && ./configure && make
+game/ultrastardx
+```
+
+`test/smoke.sh` starts the built game once without a window (it needs `xvfb-run` when there is no display) and quits. GitHub runs the build, the tests and this start for every change to `main` ([.github/workflows/linux.yml](../.github/workflows/linux.yml)). Nobody has played it on Linux yet.
+
+The way of the original, which also builds all libraries, is in [COMPILING.md](COMPILING.md). The original's build for Windows and macOS on GitHub has not been tried for this fork, it only starts by hand.
 
 ## Installer
 

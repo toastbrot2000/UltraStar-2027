@@ -45,3 +45,4 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 - Party: of the people who sing the round, whoever has chosen least often in the party chooses the song, then whoever chose longest ago. Before, whoever had the fewest stars always chose.
 - Phones in a party: the host steers all party screens with the arrows and OK, and pauses or skips the intro of a party song. Ending a party song stays at the game. Guests' wishes wait on the wish list until the party is over, the phone says so.
 - Party with few songs: once all songs were sung, the one sung last is not offered again in the next round. With the three free songs of the setup two are offered then, never the same song twice in a row.
+- Builds on Linux. GitHub builds every change to main on Ubuntu 24.04, runs the unit tests and starts the game once without a window. Texts like license.txt in song folders are no longer read as songs.

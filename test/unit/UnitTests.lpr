@@ -11,6 +11,10 @@ program UnitTests;
 {$APPTYPE CONSOLE}
 
 uses
+  {$IFDEF UNIX}
+  cthreads,
+  cwstring,
+  {$ENDIF}
   consoletestrunner,
   TestPartyRules,
   TestSongs,

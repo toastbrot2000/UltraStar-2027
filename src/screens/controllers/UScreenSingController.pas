@@ -81,6 +81,9 @@ type
 
     //the song was sung to the end
     SungToEnd: boolean;
+    // lyrics time until which the voices are still heard after the music ended, -1 = not ending
+    TailEnd: real;
+    TailTicks: cardinal; // and the latest moment by the wall clock, if the lyrics clock stood still
 
     // what a round in a party hides
     NotesVisible, LyricsVisible: boolean;

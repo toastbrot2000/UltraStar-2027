@@ -4,6 +4,14 @@ This covers the parts of UltraStar 2027 that talk to other devices: the phone
 remote, the second screen, the relay and the update check. The rest of the game
 is the UltraStar Deluxe code base, see `CHANGES.md` for what changed there.
 
+## Keeping close to the original
+
+Our own features go in our own units. Files shared with UltraStar Deluxe are not
+tidied, reformatted or reordered without a real reason, above all `src/media` and
+`URecord`, `UNote`, `UMusic`, `USong`, `UBeatTimer`, `UPath` and the renderer in
+`src/base`. When a feature needs a hook there, keep it to a few lines that call
+our own unit. That way fixes from USDX and UltraStar CE stay easy to bring in.
+
 ## Units
 
 | Unit | What it does | Threads |

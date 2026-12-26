@@ -147,6 +147,7 @@ uses
   UParty            in 'base\UParty.pas',
   UPartyRules       in 'base\UPartyRules.pas',
   UPartyScores      in 'base\UPartyScores.pas',
+  URanks            in 'base\URanks.pas',
   USinging          in 'base\USinging.pas',
 
   //------------------------------

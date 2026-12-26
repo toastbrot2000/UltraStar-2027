@@ -33,6 +33,8 @@ AI-generated images made by the owner of this fork with Google Gemini (Nano Bana
 
 `start.wav`, `back.wav`, `option.wav` and `applause.wav` were calculated by a script that Claude wrote once (removed afterwards). No recordings or samples of others are used. License: GPL-2.0-or-later.
 
+`rank1.wav` to `rank8.wav`, the sounds of the ranks after a song, are calculated by `tools/sounds/rank-sounds.py`; running it again gives the same files.
+
 ## About files without a recorded source
 
 Many files were added by project members to the SourceForge SVN repository (2007–2016) or to this git repository without a note on where they came from. Adding a file to the project does not by itself settle its license:

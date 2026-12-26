@@ -43,12 +43,10 @@ jobs:
           if ((Get-FileHash fpc32-installer.exe -Algorithm SHA256).Hash -ne $env:FPC32_SHA256) { throw "FPC 32 bit installer checksum mismatch" }
           curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o fpc64-installer.exe "https://downloads.freepascal.org/fpc/dist/$env:FPC_VERSION/i386-win32/fpc-$env:FPC_VERSION.i386-win32.cross.x86_64-win64.exe"
           if ((Get-FileHash fpc64-installer.exe -Algorithm SHA256).Hash -ne $env:FPC64_SHA256) { throw "FPC 64 bit installer checksum mismatch" }
-          curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o nsis-3.05-setup.exe "https://sourceforge.net/projects/nsis/files/NSIS%203/3.05/nsis-3.05-setup.exe/download"
           $fpc = Start-Process -FilePath ".\\fpc32-installer.exe" -ArgumentList "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
           if ($fpc.ExitCode -ne 0) { throw "FPC 32 bit installer failed with exit code $($fpc.ExitCode)" }
           $fpc = Start-Process -FilePath ".\\fpc64-installer.exe" -ArgumentList "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
           if ($fpc.ExitCode -ne 0) { throw "FPC 64 bit installer failed with exit code $($fpc.ExitCode)" }
-          ./nsis-3.05-setup.exe /S
       - name: Cache DLLs
         id: cache-dlls
         uses: actions/cache@v6
@@ -75,18 +73,8 @@ jobs:
           ./configure
           make
           make test
-      - name: Create installer
-        run: |
-          del game\*.debug
-          xcopy game\*.dll installer\dependencies\dll /y
-          & 'C:\Program Files (x86)\NSIS\makensis.exe' "installer/UltraStar Deluxe.nsi"
-          mv installer\dist\UltraStar.Deluxe_*_installer.exe UltraStarDeluxe-windows-installer-${{ env.versionName }}.exe
-      - name: Upload Installer Artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: UltraStarDeluxe-windows-installer-${{ env.versionName }}
-          path: UltraStarDeluxe-windows-installer-${{ env.versionName }}.exe
-          if-no-files-found: error
+      - name: Remove debug files
+        run: del game\*.debug
       - name: Upload Portable Artifact
         uses: actions/upload-artifact@v6
         with:

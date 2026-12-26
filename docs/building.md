@@ -33,5 +33,3 @@ Releasing a version:
 1. Raise `FORK_VERSION` in `src/base/UConfig.pas` and the version in `res/link.rc`. In `res/`, run `windres -O res -i link.rc -o link.res`. Build the game and the installer.
 2. Create a GitHub release with the tag `v<version>` and attach `UltraStar-2027-Setup-<version>.exe`. The tag has to contain the source code of exactly this version (GPL).
 3. Installed games find it with their next check. They only take a file with `setup` in its name and the SHA-256 that GitHub shows for it.
-
-The older scripts in `installer/` belong to the original and are not used.

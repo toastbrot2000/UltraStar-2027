@@ -52,7 +52,6 @@ ppaslink.sh
 # dev files
 /backup/
 /[Tt]o[Dd]o/
-/installer/dependencies/dll/*.dll
 
 # game folders
 /game/playlists/

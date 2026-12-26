@@ -61,10 +61,4 @@ Required libraries:
 - Songs must be placed in `~/.var/app/eu.usdx.UltraStarDeluxe/.ultrastardx/songs`
 
 # Windows installer
-The CI does this for you, but if you need to do it manually:
-- Create Windows portable version: zip the contents of the `game` directory
-- Create Windows installer:
-  * Install NSIS (also install the Graphics and Language components during setup)
-  * Copy the DLLs from `game` to `installer/dependencies/dll`
-  * `C:\...\makensis "installer/UltraStar Deluxe.nsi"` (this will take a while)
-  * The .exe will be placed in `installer/dist`
+The setup of this fork is made with Inno Setup, see "Installer" in [building.md](building.md). A portable version is the contents of the `game` directory.

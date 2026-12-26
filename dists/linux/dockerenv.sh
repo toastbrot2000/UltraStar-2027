@@ -35,7 +35,7 @@ elif [ "$targetarch" == "aarch64" ]; then
 	fpcsha256="b39470f9b6b5b82f50fc8680a5da37d2834f2129c65c24c5628a80894d565451"
 	prefixcmd="linux64"
 	platform="linux/arm64"
-	# projectM is built with GLES on aarch64
+	# SDL needs the GLES headers on aarch64
 	extrapkgs="libgles2-mesa-dev"
 else
 	echo "Unsupported architecture: $targetarch"

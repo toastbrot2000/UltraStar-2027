@@ -99,23 +99,6 @@ task_cmake() {
 	rm -r build
 }
 
-task_projectm() {
-	start_build projectm projectm || return 0
-
-	# This patch backports GCC 4.9 compatibility so that ProjectM can compile on Debian Jessie
-	# When the AppImage OS is upgraded to a later release, the patch can be deleted
-	patch -p1 < $root/projectM-gcc-4.9.patch
-
-	# USDX defaults to the GLES renderer on ARM, and projectM 4.0 can only be built for either GL or GLES
-	local gles=OFF
-	[ "$ARCH" != "aarch64" ] || gles=ON
-
-	cmake -DCMAKE_INSTALL_PREFIX="$PREFIX" -DCMAKE_BUILD_TYPE=Release -DENABLE_PLAYLIST=OFF -DENABLE_GLES=$gles
-	make $makearg
-	make install
-	ln -s "$(pkg-config --variable=pcfiledir gl)/gl.pc" $PREFIX/lib/pkgconfig/opengl.pc
-}
-
 task_desktop_file_utils() {
 	start_build desktop-file-utils || return 0
 	CC="$CC" CXX="$CXX" meson setup --prefix "$PREFIX" --libdir=lib build
@@ -317,36 +300,6 @@ task_portaudio() {
 	hide make distclean
 }
 
-task_portmidi() {
-	start_build portmidi PortMidi || return 0
-	cd "$SRC"
-	find portmidi/ portmidi-debian/patches/ -type f | while read a ; do
-		tr -d '\r' < "$a" > t
-		cat t >$a
-	done
-	rm t
-	cd portmidi/portmidi
-	while read a ; do
-		patch -l -N -r - -p1 < ../../portmidi-debian/patches/$a || true
-	done < ../../portmidi-debian/patches/series
-	rm -rf build
-	mkdir -p build
-	cd build
-	cmake \
-		-DCMAKE_CACHEFILE_DIR="$(pwd)/out" \
-		-DCMAKE_INSTALL_PREFIX="$PREFIX" \
-		-DCMAKE_INSTALL_LIBDIR:PATH="lib" \
-		-DCMAKE_BUILD_TYPE="Release" \
-		-DCMAKE_C_FLAGS="$CFLAGS" \
-		-DCMAKE_CXX_FLAGS="$CXXFLAGS" \
-		-DDCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" \
-		..
-	make $makearg portmidi-dynamic
-	make -C pm_dylib install
-	cd ..
-	rm -r build
-}
-
 task_nasm() {
 	start_build nasm NASM || return 0
 	./configure --prefix="$PREFIX" CC="$CC" CXX="$CXX"
@@ -467,90 +420,11 @@ task_patchelf() {
 	hide make distclean
 }
 
-task_lua() {
-	start_build lua Lua || return 0
-	eval `make pc | grep ^version=`
-	patch -p1 < $root/lua-relocatable.patch
-	make INSTALL_TOP="$PREFIX" MYCFLAGS="-DLUA_COMPAT_5_3 -DLUA_COMPAT_5_2 -DLUA_COMPAT_5_1 $CFLAGS -fPIC" LUA_A="liblua.so.$version" AR="\$(CC) -shared -ldl -lm -Wl,-soname,liblua.so.${version%.*} -o" RANLIB=true ALL='$(LUA_A)' linux $makearg
-	make INSTALL_TOP="$PREFIX" TO_LIB="liblua.so.$version" INSTALL_EXEC=true INSTALL_BIN= install
-	ln -s liblua.so.$version "$PREFIX/lib/liblua.so.${version%.*}"
-	ln -s liblua.so.$version "$PREFIX/lib/liblua.so"
-	mkdir -p $PREFIX/lib/pkgconfig
-	make -s INSTALL_TOP="$PREFIX" pc > "$PREFIX/lib/pkgconfig/lua.pc"
-	cat >> "$PREFIX/lib/pkgconfig/lua.pc" <<"EOF"
-Name: Lua
-Description: An Extensible Language
-Version: ${version}
-Requires:
-Libs: -L${libdir} -llua
-Cflags: -I${includedir}
-EOF
-	make clean
-}
-
-task_opencv() {
-	start_build opencv OpenCV || return 0
-	EXTRA_CMAKE_FLAGS=
-	rm -rf build
-	mkdir -p build
-	cd build
-	cmake \
-		-DCMAKE_CACHEFILE_DIR="$(pwd)/out" \
-		-DCMAKE_INSTALL_PREFIX="$PREFIX" \
-		-DCMAKE_INSTALL_LIBDIR:PATH="lib" \
-		-DCMAKE_BUILD_TYPE="Release" \
-		-DDCMAKE_SHARED_LINKER_FLAGS="$LDFLAGS" \
-		-DOPENCV_GENERATE_PKGCONFIG=ON \
-		-DWITH_IPP=OFF \
-		-DBUILD_TESTS=OFF \
-		-DBUILD_opencv_apps=OFF \
-		-DBUILD_opencv_calib3d=OFF \
-		-DBUILD_opencv_dnn=OFF \
-		-DBUILD_opencv_features2d=OFF \
-		-DBUILD_opencv_flann=OFF \
-		-DBUILD_opencv_gapi=OFF \
-		-DBUILD_opencv_highgui=OFF \
-		-DBUILD_opencv_java_bindings_generator=OFF \
-		-DBUILD_opencv_ml=OFF \
-		-DBUILD_opencv_objdetect=OFF \
-		-DBUILD_opencv_photo=OFF \
-		-DBUILD_opencv_python2=OFF \
-		-DBUILD_opencv_python_bindings_generator=OFF \
-		-DBUILD_opencv_python_tests=OFF \
-		-DBUILD_opencv_stitching=OFF \
-		-DBUILD_opencv_ts=OFF \
-		-DBUILD_opencv_video=OFF \
-		-DCV_TRACE=OFF \
-		-DWITH_PROTOBUF=OFF \
-		-DWITH_FFMPEG=OFF \
-		-DWITH_ADE=OFF \
-		-DWITH_QUIRC=OFF \
-		-DWITH_GTK=OFF \
-		-DWITH_TIFF=OFF \
-		-DWITH_WEBP=OFF \
-		-DWITH_JASPER=OFF \
-		-DWITH_OPENJPEG=OFF \
-		-DWITH_PNG=OFF \
-		-DWITH_OPENEXR=OFF \
-		-DWITH_GDAL=OFF \
-		-DWITH_GDCM=OFF \
-		-DWITH_IMGCODEC_HDR=OFF \
-		-DWITH_IMGCODEC_SUNRASTER=OFF \
-		-DWITH_IMGCODEC_PXM=OFF \
-		-DWITH_IMGCODEC_PFM=OFF \
-		$EXTRA_CMAKE_FLAGS \
-		..
-	make $makearg
-	make install
-	cd ..
-	rm -r build
-}
-
 task_usdx() {
 	start_build ../../.. UltraStar Deluxe
 	local OUTPUT="$root/build/$ARCH"
 	bash ./autogen.sh
-	./configure --prefix=/usr PKG_CONFIG_PATH="$PKG_CONFIG_PATH" CMAKE_PREFIX_PATH="$CMAKE_PREFIX_PATH" CC="$CC" CXX="$CXX" --enable-debug --without-portaudio --with-libprojectM
+	./configure --prefix=/usr PKG_CONFIG_PATH="$PKG_CONFIG_PATH" CC="$CC" --enable-debug --without-portaudio
 	sleep 1
 	make LDFLAGS="-O2 --sort-common --as-needed -z relro" INSTALL_DATADIR="../share/ultrastardx"
 	rm -rf "$OUTPUT"
@@ -631,11 +505,6 @@ if [ "$1" == "all_deps" ]; then
 
 	task_sqlite
 	echo
-	task_portmidi
-	echo
-
-	task_lua
-	echo
 
 	task_dav1d
 	echo
@@ -648,11 +517,6 @@ if [ "$1" == "all_deps" ]; then
 
 	echo
 	task_patchelf
-
-	echo
-	task_opencv
-	echo
-	task_projectm
 
 	touch "$PREFIX/built_libs"
 

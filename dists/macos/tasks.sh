@@ -28,7 +28,6 @@ export PREFIX="$root/prefix/$ARCH"
 mkdir -p "$PREFIX"
 export PATH="$PREFIX/bin:$PATH"
 PKG_CONFIG_LIBDIR="$PREFIX/lib/pkgconfig"
-shopt -s extglob
 
 export CC=clang
 export CXX=clang++
@@ -71,12 +70,8 @@ deps+=('sqlite,https://sqlite.org/2026/sqlite-autoconf-3530100.tar.gz,83e6b2020a
 deps+=('freetype,https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz,36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f')
 deps+=('dav1d,https://downloads.videolan.org/pub/videolan/dav1d/1.5.4/dav1d-1.5.4.tar.xz,686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5')
 deps+=('ffmpeg,https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz,8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e')
-deps+=('lua,https://www.lua.org/ftp/lua-5.5.1.tar.gz,1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce')
 deps+=('libwebp,https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz,e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564')
 deps+=('portaudio,https://github.com/PortAudio/portaudio/archive/refs/tags/v19.7.0.tar.gz,5af29ba58bbdbb7bbcefaaecc77ec8fc413f0db6f4c4e286c40c3e1b83174fa0')
-PROJECTM_VERSION=4.1.8
-deps+=('projectm',https://github.com/projectM-visualizer/projectm/releases/download/v$PROJECTM_VERSION/libprojectM-$PROJECTM_VERSION.tar.gz,f72135e8b8e5fd807f908537255b41ac7ba4830309265e830cb756535487239e)
-deps+=('opencv,https://github.com/opencv/opencv/archive/refs/tags/5.0.0.tar.gz,b0528f5a1d379d59d4701cb28c36e22214cc51cf64594e5b56f2d3e6c0233095')
 
 unset MAKEFLAGS # this interferes with some build systems
 
@@ -271,78 +266,6 @@ task_ffmpeg() {
 	make distclean
 }
 
-task_lua() {
-	start_build lua Lua || return 0
-	eval `make pc | grep ^version=`
-	IFS=. read -r lua_major lua_minor lua_patch <<< "$version"
-	make -s INSTALL_TOP="$PREFIX" pc > "$PREFIX/lib/pkgconfig/lua$lua_major.$lua_minor.pc"
-	local lua_sources=(src/!(lua|luac).c)
-	clang $CFLAGS -shared -o $PREFIX/lib/liblua$lua_major.$lua_minor.dylib "${lua_sources[@]}"
-	cp src/lua.h src/luaconf.h $PREFIX/include
-	echo -e "Name: Lua
-Description: An Extensible Language
-Version: ${version}
-Requires:
-Libs: -L\${libdir} -llua$lua_major.$lua_minor -lm
-Cflags: -I\${includedir}
-" >> "$PREFIX/lib/pkgconfig/lua$lua_major.$lua_minor.pc"
-rm -f src/*.o
-ln -s $PREFIX/lib/liblua$lua_major.$lua_minor.dylib $PREFIX/lib/liblua.dylib
-}
-
-task_opencv() {
-	start_build opencv OpenCV || return 0
-	# Note: OpenCV does not support CMake build type None
-	cmake -S . -B build \
-		"${CMAKE_DEFAULT_OPTIONS[@]}" \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DBUILD_LIST=core,flann,geometry,imgproc,imgcodecs,videoio \
-		-DWITH_AVFOUNDATION=ON \
-		-DWITH_ZLIB=ON \
-		-DBUILD_DOCS=OFF \
-		-DBUILD_EXAMPLES=OFF \
-		-DBUILD_TESTS=OFF \
-		-DBUILD_PERF_TESTS=OFF \
-		-DBUILD_opencv_apps=OFF \
-		-DWITH_FFMPEG=OFF \
-		-DWITH_GSTREAMER=OFF \
-		-DWITH_JPEG=OFF \
-		-DWITH_AVIF=OFF \
-		-DWITH_PNG=OFF \
-		-DWITH_TIFF=OFF \
-		-DWITH_WEBP=OFF \
-		-DWITH_OPENEXR=OFF \
-		-DWITH_OPENGL=OFF \
-		-DWITH_QT=OFF \
-		-DWITH_GTK=OFF \
-		-DWITH_IPP=OFF \
-		-DCMAKE_VERBOSE=ON \
-		-DOPENCV_GENERATE_PKGCONFIG=ON \
-		-DOPENCV_BIN_INSTALL_PATH=bin \
-		-DOPENCV_LIB_INSTALL_PATH=lib \
-		-DOPENCV_CONFIG_INSTALL_PATH=lib/cmake/OpenCV
-	cmake --build build --target install --parallel
-	rm -rf build
-}
-
-task_projectm() {
-	start_build projectm ProjectM || return 0
-	cmake -S . -B build \
-		"${CMAKE_DEFAULT_OPTIONS[@]}" \
-		-DENABLE_PLAYLIST=OFF
-	cmake --build build --target install --parallel
-	echo -e "prefix=$PREFIX
-libdir=\${prefix}/lib
-includedir=\${prefix}/include
-Name: ProjectM
-Description: projectM Music Visualizer
-Version: $PROJECTM_VERSION
-Libs: -L\${libdir} -lprojectM-4
-Cflags: -I\${includedir}
-" > $PREFIX/lib/pkgconfig/projectM-4.pc
-	rm -rf build
-}
-
 task_dl() {
 	for i in "${deps[@]}"; do
 		IFS=',' read -a dep <<< "$i"
@@ -448,13 +371,7 @@ if [ "$1" == "all_deps" ]; then
 	echo
 	task_ffmpeg
 	echo
-	task_lua
-	echo
 	task_freetype
-	echo
-	task_opencv
-	echo
-	task_projectm
 	echo
 
 	touch "$PREFIX/built_libs"

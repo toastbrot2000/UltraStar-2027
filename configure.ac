@@ -50,8 +50,6 @@ AC_PROG_INSTALL
 AC_PROG_SED
 AC_PROG_GREP
 #AC_PROG_EGREP
-CMAKE_FIND_BINARY
-[[ -n "$CMAKE_BINARY" ]] || CMAKE_BINARY=false
 
 # -----------------------------------------
 # macro declarations
@@ -101,38 +99,6 @@ if [[ x$is_windows == xyes ]]; then
     with_portaudio=no
 fi
 
-# add projectM option
-AC_ARG_WITH([libprojectM], 
-    [AS_HELP_STRING([--with-libprojectM],
-      [enable projectM visualization support @<:@default=no@:>@])],
-    [with_libprojectM=$withval], [with_libprojectM="no"])
-
-# add OpenCV option
-AC_ARG_WITH([opencv],
-    [AS_HELP_STRING([--with-opencv],
-      [enable webcam support with OpenCV @<:@default=check@:>@])],
-    [with_OpenCV=$withval], [with_OpenCV="check"])
-
-# Backward-compatible spelling for the OpenCV package name used by PKG_HAVE.
-AC_ARG_WITH([OpenCV], [],
-    [with_OpenCV=$withval], [])
-
-AC_ARG_WITH([opencv-cxx-api],
-    [AS_HELP_STRING([--with-opencv-cxx-api],
-      [(deprecated) alias for --with-opencv])],
-    [case "$withval" in
-        yes)  with_OpenCV=yes ;;
-        no)   with_OpenCV=no ;;
-        auto) with_OpenCV=check ;;
-        *)    AC_MSG_ERROR([bad value "$withval" for --with-opencv-cxx-api]) ;;
-     esac], [])
-
-case "$with_OpenCV" in
-    yes|no|check|nocheck) ;;
-    auto) with_OpenCV=check ;;
-    *) AC_MSG_ERROR([bad value "$with_OpenCV" for --with-opencv; use yes, no, check, auto, or nocheck]) ;;
-esac
-
 # print misc options header
 AC_ARG_WITH([cfg-dummy2], [
 Development options:])
@@ -178,11 +144,9 @@ if [[ "$FPC_VERSION_MAJOR" -lt 3 ]]; then
 ]) 
 fi
 
-# find and test the C compiler (for C-libs and wrappers)
+# find and test the C compiler (for C-libs)
 AC_PROG_CC
 AC_LANG([C])
-
-AC_PROG_RANLIB
 
 # find pkg-config
 PKG_PROG_PKG_CONFIG()
@@ -234,7 +198,6 @@ fi
 # -----------------------------------------
 if [[ x$is_windows == xyes ]]; then
     PKG_CONFIG_PATH=dists/windows/prefix/$(uname -m)/lib/pkgconfig:$PKG_CONFIG_PATH
-    CMAKE_PREFIX=dists/windows/prefix/$(uname -m)
 fi
 
 # find sdl2
@@ -261,45 +224,6 @@ PKG_HAVE([freetype], [freetype2], yes)
 
 # find sqlite3
 PKG_HAVE([sqlite3], [sqlite3], yes)
-
-# find lua 5.5, 5.4, 5.3, 5.2 or 5.1
-# (K)Ubuntu uses lua5.2.pc and lua5.1.pc, 
-# macOS and other linux distributions use lua.pc
-# Archlinux aur package for 5.3 use lua5.3.pc in order
-# to make it work alongside the 5.2 version.
-
-for i in 5.5 5.4 5.3 5.2 5.1 ; do
-    PKG_HAVE([lua], [lua$i], check)
-    if [[ x$lua_HAVE = xyes ]]; then
-        lua_LIB_NAME="lua$i"
-        PKG_VERSION([lua], [lua$i])
-        break
-    fi
-done
-
-if [[ x$lua_HAVE != xyes ]]; then
-    PKG_HAVE([lua], [lua >= 5.1], yes)
-    lua_LIB_NAME="lua"
-    PKG_VERSION([lua], [lua])
-fi
-AC_MSG_CHECKING([size of lua_Integer])
-PKG_VALUE([lua],[CFLAGS],[cflags],[$lua_LIB_NAME],[C compiler flags for Lua])
-old_CFLAGS="$CFLAGS"
-CFLAGS="$CFLAGS $lua_CFLAGS"
-AC_COMPUTE_INT([LUA_INTEGER_BITS],[(long)sizeof(lua_Integer)*8],[#include <lua.h>])
-CFLAGS="$old_CFLAGS"
-AC_SUBST(LUA_INTEGER_BITS)
-AC_MSG_RESULT([$LUA_INTEGER_BITS bits])
-lua_lib_candidates=
-for i in $lua_LIBS ; do
-	case "$i" in
-	-l*) lua_lib_candidates="$lua_lib_candidates ${i#-l}"
-	esac
-done
-old_LIBS=$LIBS
-AC_SEARCH_LIBS([luaL_newstate], [$lua_lib_candidates], [lua_LIB_NAME=${ac_cv_search_luaL_newstate#-l}], [], [])
-LIBS=$old_LIBS
-AC_SUBST(lua_LIB_NAME)
 
 # find FFMpeg
 # Note: do not use the min/max version parameters with ffmpeg
@@ -360,198 +284,11 @@ AX_EXTRACT_VERSION(FFMPEG, $FFMPEG_VERSION)
 AC_SUBST(FFMPEG_VERSION)
 AC_MSG_RESULT(@<:@$FFMPEG_VERSION@:>@)
 
-AC_MSG_NOTICE([Checking for C++ compiler])
-AC_PROG_CXX
-AC_LANG_PUSH([C++])
-AC_MSG_CHECKING([if C++ toolchain works])
-cxx_works=no
-use_cxx=no
-AC_COMPILE_IFELSE([AC_LANG_PROGRAM([],[])],
-		  [AC_LINK_IFELSE([AC_LANG_PROGRAM([],[])],
-				  [AC_MSG_RESULT([yes])
-				   cxx_works=yes],
-				  [AC_MSG_RESULT([linking C++ programs does not work])])],
-		  [AC_MSG_RESULT([C++ compiler does not work])])
-AC_LANG_POP([C++])
-
-# find projectM version
-libprojectM_PKG="projectM-4 >= 4.0"
-PKG_HAVE([libprojectM], [$libprojectM_PKG], no)
-AC_SUBST_DEFINE(HAVE_PROJECTM, $libprojectM_HAVE)
-PKG_VERSION([libprojectM], [$libprojectM_PKG])
-
-opencv_core_standalone=no
-opencv_imgproc_standalone=no
-opencv_videoio_standalone=no
-OpenCV_WRAPPER_LIBS=
-OpenCV_PKG=
-opencv_USE_CWRAPPER=no
-if [[ x$with_OpenCV != xno ]] ; then
-    if [[ "$cxx_works" = yes ]] ; then
-        AX_CXX_COMPILE_STDCXX([11], [], [optional])
-        if [[ x$with_OpenCV = xnocheck ]] ; then
-            OpenCV_HAVE=yes
-        else
-            CMAKE_FIND_PACKAGE([OpenCV], [CXX], [GNU], , [OpenCV_HAVE=yes], [OpenCV_HAVE=no])
-            if [[ "$OpenCV_HAVE" != yes ]] ; then
-                saved_with_OpenCV=$with_OpenCV
-                with_OpenCV=check
-                PKG_HAVE([OpenCV], [opencv4], no)
-                if [[ "$OpenCV_HAVE" = yes ]] ; then
-                    OpenCV_PKG=opencv4
-                else
-                    PKG_HAVE([OpenCV], [opencv >= 3.0.0], no)
-                    if [[ "$OpenCV_HAVE" = yes ]] ; then
-                        OpenCV_PKG="opencv >= 3.0.0"
-                    fi
-                fi
-                with_OpenCV=$saved_with_OpenCV
-                if [[ x$OpenCV_PKG != x ]] ; then
-                    OpenCV_CXXFLAGS=`$PKG_CONFIG --cflags "$OpenCV_PKG"`
-                fi
-            fi
-        fi
-        if [[ "$OpenCV_HAVE" = yes ]] ; then
-            opencv_USE_CWRAPPER=yes
-            use_cxx=yes
-            for lib in $OpenCV_LIBS ; do
-                case "${lib##*/}" in
-                *opencv_core*|*opencv_imgproc*|*opencv_videoio*)
-                    OpenCV_WRAPPER_LIBS="$OpenCV_WRAPPER_LIBS $lib"
-                    ;;
-                *opencv_*)
-                    ;;
-                *)
-                    OpenCV_WRAPPER_LIBS="$OpenCV_WRAPPER_LIBS $lib"
-                    continue
-                    ;;
-                esac
-                case "${lib##*/}" in
-                *opencv_core*)    opencv_core_standalone=yes ;;
-                *opencv_imgproc*) opencv_imgproc_standalone=yes ;;
-                *opencv_videoio*) opencv_videoio_standalone=yes ;;
-                *) continue ;;
-                esac
-                case "$lib" in
-                -L)  LIBS="$LIBS $lib" ;;
-                */*) LIBS="$LIBS -L${lib%/*}" ;;
-                esac
-            done
-            AC_SUBST(OpenCV_CXXFLAGS)
-            AC_SUBST(OpenCV_LIBS)
-            AC_SUBST(OpenCV_WRAPPER_LIBS)
-        elif [[ x$with_OpenCV = xyes ]] ; then
-            AC_MSG_FAILURE([OpenCV was requested but not found])
-        else
-            AC_MSG_NOTICE([OpenCV not found; webcam support disabled])
-        fi
-    elif [[ x$with_OpenCV = xyes -o x$with_OpenCV = xnocheck ]] ; then
-        AC_MSG_FAILURE([Need C++ compiler to build the OpenCV wrapper])
-    else
-        AC_MSG_NOTICE([C++ compiler is not available; webcam support disabled])
-    fi
-fi
-
-# Make sure C++ binaries are built per FPC compiler configuration
-if [[ x$FPC_PLATFORM = xdarwin -a -n $PPC_CPU ]]; then
-    if [[ x$PPC_CPU = xaarch64 ]]; then
-        CXXFLAGS="$CXXFLAGS -arch arm64"
-    elif [[ x$PPC_CPU = xx86_64 ]]; then
-        CXXFLAGS="$CXXFLAGS -arch x86_64"
-    fi
-    if [[ -n $MACOS_DEPLOYMENT_TARGET ]]; then
-        CXXFLAGS="$CXXFLAGS -mmacos-version-min=$MACOS_DEPLOYMENT_TARGET"
-    fi
-    AC_SUBST(CXXFLAGS)
-fi
-
-AC_SUBST_DEFINE(USE_OPENCV_CWRAPPER, $opencv_USE_CWRAPPER)
-AC_SUBST(USE_OPENCV_CWRAPPER, $opencv_USE_CWRAPPER)
-AC_SUBST_DEFINE(OPENCV_CORE_STANDALONE, $opencv_core_standalone)
-AC_SUBST_DEFINE(OPENCV_IMGPROC_STANDALONE, $opencv_imgproc_standalone)
-AC_SUBST_DEFINE(OPENCV_VIDEOIO_STANDALONE, $opencv_videoio_standalone)
-
-if [[ "$use_cxx" = yes ]] ; then
-    # Hack to link to libstdc++ through libprojectM where needed
-    # Of course only works if libprojectM is a shared library
-    # --no-copy-dt-needed-entries is the default since Binutils 2.22
-    if test x$ac_cv_prog_ppc_copy_dt_needed_entries = xyes ; then
-        PFLAGS_EXTRA="$PFLAGS_EXTRA -k\"--copy-dt-needed-entries\""
-    fi
-fi
-
 # find portaudio
 PKG_HAVE([portaudio], [portaudio-2.0], no)
 PKG_VERSION([portaudio], [portaudio-2.0])
 AC_SUBST_DEFINE(HAVE_PORTAUDIO, $portaudio_HAVE)
 
-
-AC_ARG_ENABLE(portmidi, [AS_HELP_STRING([--disable-portmidi], [Disable PortTime Midi loop (Mac/Linux only)])])
-AC_ARG_WITH(porttime, [AS_HELP_STRING([--with-porttime], [Use PortTime instead of SDL Midi loop (Mac/Linux only)])])
-if [[ x$is_windows == xyes ]]; then
-    if [[ -n "$enable_portmidi" ]]; then
-        AC_MSG_ERROR([PortMidi option not available on Windows])
-    fi
-    enable_portmidi=no
-    with_portmidi=no
-    if [[ -n "$with_porttime" ]]; then
-        AC_MSG_ERROR([PortTime option not available on Windows])
-    fi
-    with_porttime=no
-fi
-
-# Default to MIDI emulation on Linux and macOS unless --disable-midiemu is given
-case "$host_os" in
-    linux*|darwin*)
-        default_midiemu=yes ;;
-    *)
-        default_midiemu=no ;;
-esac
-AC_ARG_ENABLE(midiemu, [AS_HELP_STRING([--enable-midiemu],[Enable built-in MIDI emulation backend (default on Linux/macOS)])],
-    [enable_midiemu=$enableval],
-    [enable_midiemu=$default_midiemu])
-
-AC_ARG_ENABLE(disable-midiemu, [AS_HELP_STRING([--disable-midiemu],[Disable built-in MIDI emulation backend and use system MIDI backend if available])],
-    [if test x$enableval = xyes; then enable_midiemu=no; fi])
-
-
-if [[ x$enable_portmidi != xno ]] ; then
-    AC_CHECK_LIB([portmidi], [Pm_Initialize], [
-        portmidi_HAVE=yes
-        if [[ x$with_porttime = xyes ]] ; then
-            porttime_HAVE=yes
-            AC_CHECK_LIB([portmidi], [Pt_Start], [porttime_LIB_NAME=portmidi],
-                [AC_CHECK_LIB([porttime], [Pt_Start], [porttime_LIB_NAME=porttime],
-                     [AC_MSG_ERROR([PortTime library not found])])])
-        else
-            porttime_HAVE=no
-        fi
-        ], [
-        if [[ x$enable_portmidi = xyes ]] ; then
-            AC_MSG_ERROR([PortMidi library not found])
-        else
-            portmidi_HAVE=no
-        fi
-        ])
-else
-	portmidi_HAVE=no
-fi
-AC_SUBST_DEFINE(HAVE_PORTMIDI, $portmidi_HAVE)
-AC_SUBST_DEFINE(HAVE_PORTTIME, $porttime_HAVE)
-AC_SUBST(porttime_LIB_NAME)
-
-## MIDI emulation backend
-if [[ x$enable_midiemu = xyes ]] ; then
-    midiemu_HAVE=yes
-    PFLAGS_EXTRA="$PFLAGS_EXTRA -dUseMidiEmu"
-    # Avoid platform MIDI backends with system synths if built-in MIDI emulation is enabled
-    portmidi_HAVE=no
-    porttime_HAVE=no
-else
-    midiemu_HAVE=no
-fi
-AC_SUBST_DEFINE(HAVE_MIDI_EMU, $midiemu_HAVE)
-AC_SUBST(PFLAGS_EXTRA)
 
 # determine linker-flags
 if test x$FPC_PLATFORM = xdarwin; then
@@ -574,9 +311,6 @@ else
 fi
 AC_CONFIG_FILES([src/$CONFIG_INC_NAME:src/config.inc.in])
 
-if [[ x$opencv_USE_CWRAPPER = xyes ]]; then
-    AC_CONFIG_FILES([src/lib/openCV3/Makefile])
-fi
 AC_OUTPUT
 
 # -----------------------------------------

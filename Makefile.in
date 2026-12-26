@@ -70,21 +70,6 @@ USDX_BIN_NAME ?= ultrastardx$(EXEEXT)
 USDX_BIN := $(USDX_GAME_DIR)/$(USDX_BIN_NAME)
 
 #################################################
-# OpenCV
-#################################################
-
-OPENCV_CWRAPPER_DIR := $(USDX_LIB_DIR)/openCV3
-USE_OPENCV_CWRAPPER = @USE_OPENCV_CWRAPPER@
-
-#################################################
-# Dependencies
-#################################################
-
-ifeq ($(USE_OPENCV_CWRAPPER), yes)
-DEPS += $(OPENCV_CWRAPPER_DIR)
-endif
-
-#################################################
 # general targets
 #################################################
 
@@ -110,28 +95,16 @@ endif
 
 BUILD_TARGETS = all debug release rebuild build
 .PHONY: $(BUILD_TARGETS)
-$(BUILD_TARGETS): all-deps
+$(BUILD_TARGETS):
 	$(MAKE) -C $(USDX_SRC_DIR) $@
 	@$(MAKE) --no-print-directory whitespace-warn
 
-.PHONY: all-deps
-all-deps:
-	@for dir in $(DEPS); do \
-	  $(MAKE) -C "$$dir" all; \
-	done
-
 .PHONY: clean
-clean: clean-src clean-deps
+clean: clean-src
 
 .PHONY: clean-src
 clean-src:
 	$(MAKE) -C $(USDX_SRC_DIR) clean
-
-.PHONY: clean-deps
-clean-deps:
-	@for dir in $(DEPS); do \
-	  $(MAKE) -C "$$dir" clean; \
-	done
 
 .PHONY: clean-game
 clean-game:
@@ -142,7 +115,7 @@ clean-game:
 	-rmdir $(USDX_GAME_DIR)/playlists
 	-rmdir $(USDX_GAME_DIR)/songs
 
-# just clean the game build data but no dependencies (libs, tools, ...)
+# just clean the game build data
 .PHONY: mostlyclean
 mostlyclean: clean-src
 
@@ -180,7 +153,12 @@ whitespace-check:
 	  exit 1; \
 	fi; \
 	base_sha=`git merge-base HEAD "$$base_ref"`; \
-	git --no-pager -c core.whitespace=blank-at-eol diff --no-ext-diff --color --check "$$base_sha" -- './src' ':!./src/lib' ':!./src/webSDK'
+	git --no-pager -c core.whitespace=blank-at-eol diff --no-ext-diff --color --check "$$base_sha" -- './src' ':!./src/lib'
+
+# tests of the rules, songs, scores, settings and texts, needs only the compiler
+.PHONY: test
+test:
+	sh test/run.sh
 
 # warning-only variant for local builds
 .PHONY: whitespace-warn
@@ -235,7 +213,7 @@ install-strip:
                 install
 
 .PHONY: install-all
-install-all: install-exec install-plugins install-data
+install-all: install-exec install-data
 
 .PHONY: install-exec
 install-exec:
@@ -245,11 +223,6 @@ install-exec:
 # FPC target platform and processor
 PPLATFORM  := @FPC_PLATFORM@
 PPROCESSOR := @FPC_PROCESSOR@
-
-.PHONY: install-plugins
-install-plugins:
-	$(MKDIR) "$(DESTDIR)$(INSTALL_DATADIR)/plugins"
-	$(INSTALL) "$(USDX_GAME_DIR)/plugins"/* "$(DESTDIR)$(INSTALL_DATADIR)/plugins"
 
 .PHONY: install-data
 install-data:
@@ -264,8 +237,8 @@ install-data:
 	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/avatars" \
             RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/avatars" \
             install-data-recursive
-	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/covers" \
-            RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/covers" \
+	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/companion" \
+            RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/companion" \
             install-data-recursive
 	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/fonts" \
             RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/fonts" \
@@ -279,14 +252,9 @@ install-data:
 	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/sounds" \
             RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/sounds" \
             install-data-recursive
-	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/themes" \
-            RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/themes" \
+	$(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/ui" \
+            RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/ui" \
             install-data-recursive
-	if [ "@DEFINE_HAVE_PROJECTM@" = DEFINE ] ; then \
-	    $(MAKE) RECURSIVE_SRC_DIR="$(USDX_GAME_DIR)/visuals" \
-	        RECURSIVE_DST_DIR="$(DESTDIR)$(INSTALL_DATADIR)/visuals" \
-	        install-data-recursive ; \
-	fi
 	$(INSTALL_DATA) "LICENSE" "$(DESTDIR)$(INSTALL_DATADIR)/LICENSE"
 
 .PHONY: install-data-recursive
@@ -311,7 +279,7 @@ install-data-recursive:
 uninstall: uninstall-all
 
 .PHONY: uninstall-all
-uninstall-all: uninstall-plugins uninstall-data uninstall-exec
+uninstall-all: uninstall-data uninstall-exec
 
 .PHONY: uninstall-data
 uninstall-data:
@@ -324,24 +292,20 @@ uninstall-data:
 		$(RM) $(DESTDIR)$(datadir)/metainfo/eu.usdx.UltraStarDeluxe.metainfo.xml; \
 	fi
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/avatars"
-	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/covers"
+	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/companion"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/fonts"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/languages"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/resources"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/soundfonts"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/sounds"
 	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/themes"
-	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/visuals"
+	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/ui"
 	$(RM)     "$(DESTDIR)$(INSTALL_DATADIR)/LICENSE"
 	-rmdir "$(DESTDIR)$(INSTALL_DATADIR)"
 
 .PHONY: uninstall-exec
 uninstall-exec:
 	$(RM) "$(DESTDIR)$(bindir)/$(USDX_BIN_NAME)"
-
-.PHONY: uninstall-plugins
-uninstall-plugins:
-	$(RM_REC) "$(DESTDIR)$(INSTALL_DATADIR)/plugins"
 
 #################################################
 # Distributable source-package (TODO)
@@ -440,9 +404,6 @@ macos-app: all
 
 # Copy the resources. 
 	$(MAKE) install-all INSTALL_DATADIR=$(macos_bundle_path) bindir=$(macos_bundle_path)/MacOS
-
-# Copy the lua plugins. 
-	$(MAKE) install-plugins INSTALL_DATADIR=$(macos_bundle_path) bindir=$(macos_bundle_path)/MacOS
 
 # Create the song directory. 
 	$(MKDIR) $(macos_bundle_path)/songs

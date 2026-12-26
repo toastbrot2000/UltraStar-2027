@@ -57,12 +57,18 @@ ppaslink.sh
 # game folders
 /game/playlists/
 /game/screenshots/
+/game/cache/
 /game/songs/
 
 # game files
 /game/config.ini
+/game/config.ini.*
 /game/*.db
+/game/*.db.*
+/game/*.db-*
 /game/*.log
+/game/*.log.*
+/game/update.ini
 /game/ultrastardx
 
 # created by dldlls.py on Windows

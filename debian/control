@@ -9,29 +9,23 @@ Build-Depends: debhelper (>= 10),
  libsqlite3-dev,
  libsdl2-dev,
  libsdl2-image-dev,
- liblua5.3-dev,
  libavcodec-dev,
  libavformat-dev,
  libavutil-dev,
  portaudio19-dev,
- libportmidi-dev,
- libswscale-dev,
- libopencv-dev,
- libprojectm-dev (< 3.0.0)
+ libswscale-dev
 Standards-Version: 3.9.8
 Homepage: https://usdx.eu
 
 Package: ultrastardx
 Architecture: any
-Depends: ${shlibs:Depends}, ${misc:Depends},
-         fonts-dejavu-core, fonts-freefont-ttf
-Recommends: projectm-data,
-            ttf-bitstream-vera
+Depends: ${shlibs:Depends}, ${misc:Depends}
+Recommends: ttf-bitstream-vera
 Suggests: fonts-wqy-microhei
 Description: Free and Open Source karaoke game
  A karaoke game similar to SingStar™ where one or more players perform a song
  and the game scores their performances, depending on the pitch of the voice
  and the rythm of singing. It's a fork of the original UltraStar game with many
- added features like party mode, theme support and support for more audio and
- video formats. Supports all microphones, even from SingStar™. Songs are
+ added features like party mode and support for more audio and video
+ formats. Supports all microphones, even from SingStar™. Songs are
  transcribed in its own UltraStar dialect.

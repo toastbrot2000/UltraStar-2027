@@ -1,13 +1,8 @@
 name: Build
 
+# fork: only by hand, not tried yet
 on:
-  push:
-    branches:
-      - master
-  pull_request:
-  # Run every day at 5:40.
-  schedule:
-    - cron:  '40 5 * * *'
+  workflow_dispatch:
 jobs:
   build_windows:
     name: Build for Windows
@@ -77,8 +72,9 @@ jobs:
           export FPCDIR="/c/FPC/$FPC_VERSION"
           export FPCMAKE="/c/FPC/$FPC_VERSION/bin/i386-win32/fpcmake"
           ./autogen.sh
-          ./configure --with-opencv --with-libprojectM
+          ./configure
           make
+          make test
       - name: Create installer
         run: |
           del game\*.debug
@@ -171,10 +167,7 @@ jobs:
             --with-fpc=$GITHUB_WORKSPACE/fpc/bin \
             --with-fpc-cpu-target=${{ matrix.fpc_arch }} \
             --with-macos-deployment-target=${{ env.DEPLOYMENT_TARGET }} \
-            --with-opencv \
-            --with-libprojectM \
-            PKG_CONFIG_LIBDIR=$(pwd)/dists/macos/prefix/${{ matrix.arch }}/lib/pkgconfig \
-            CMAKE_PREFIX=$(pwd)/dists/macos/prefix/${{ matrix.arch }}
+            PKG_CONFIG_LIBDIR=$(pwd)/dists/macos/prefix/${{ matrix.arch }}/lib/pkgconfig
       - name: Build
         run: make macos-dmg
       - name: Rename DMG

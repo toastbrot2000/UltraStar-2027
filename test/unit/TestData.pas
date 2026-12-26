@@ -58,6 +58,8 @@ type
     published
       procedure ReadsAndWrites;
       procedure MissingSongsKeepTheirLine;
+      procedure WholeLibraryMissing;
+      procedure ReturningSongKeepsItsPlace;
       procedure TwoWithTheSameName;
       procedure Deleting;
       procedure NamesThatAreNoFileNames;
@@ -667,6 +669,65 @@ begin
   AssertTrue(Pos('Nobody : Nothing', ReadText(PlaylistPath.ToNative + 'x.upl')) > 0);
 end;
 
+// the drive with the songs is not there (tests found by UltraStar CE, pull request #654)
+procedure TPlaylistTest.WholeLibraryMissing;
+const
+  LIST = '#Name: X'#10'#Songs:'#10'Artist 2 : Title: 2'#10'Artist 0 : Title: 0'#10'Artist 1 : Title: 1'#10;
+var
+  M: TPlayListManager;
+  Saved: string;
+  Kept: array[0..2] of TSong;
+  I: integer;
+begin
+  WriteText(PlaylistPath.ToNative + 'x.upl', LIST);
+  for I := 0 to 2 do
+    Kept[I] := CatSongs.Song[I];
+  SetLength(CatSongs.Song, 0);
+  M := TPlayListManager.Create;
+  try
+    AssertEquals(3, Length(M.Playlists[0].Items));
+    AssertEquals(-1, M.Playlists[0].Items[0].SongID);
+    M.SavePlayList(0);
+    Saved := ReadText(PlaylistPath.ToNative + 'x.upl');
+    AssertTrue('every line, in its order', Pos('Artist 2 : Title: 2', Saved) < Pos('Artist 0 : Title: 0', Saved));
+    AssertTrue(Pos('Artist 1 : Title: 1', Saved) > Pos('Artist 0 : Title: 0', Saved));
+    SetLength(CatSongs.Song, 3); // the drive is back
+    for I := 0 to 2 do
+      CatSongs.Song[I] := Kept[I];
+    M.SongListReloaded;
+    AssertEquals(2, M.Playlists[0].Items[0].SongID);
+    AssertEquals(0, M.Playlists[0].Items[1].SongID);
+    AssertEquals(1, M.Playlists[0].Items[2].SongID);
+  finally
+    SetLength(CatSongs.Song, 3);
+    for I := 0 to 2 do
+      CatSongs.Song[I] := Kept[I];
+    M.Free;
+  end;
+end;
+
+procedure TPlaylistTest.ReturningSongKeepsItsPlace;
+var
+  M: TPlayListManager;
+  Kept: TSong;
+begin
+  WriteText(PlaylistPath.ToNative + 'x.upl', '#Name: X'#10'#Songs:'#10'Artist 0 : Title: 0'#10'Artist 1 : Title: 1'#10'Artist 2 : Title: 2'#10);
+  Kept := CatSongs.Song[1];
+  CatSongs.Song[1] := TheSong('Somebody', 'Else');
+  M := TPlayListManager.Create;
+  try
+    AssertEquals(-1, M.Playlists[0].Items[1].SongID);
+    M.AddItem(1, 0); // a change saves the list
+    CatSongs.Song[1].Free;
+    CatSongs.Song[1] := Kept;
+    M.SongListReloaded;
+    AssertEquals('back in the middle', 1, M.Playlists[0].Items[1].SongID);
+    AssertEquals(2, M.Playlists[0].Items[2].SongID);
+  finally
+    M.Free;
+  end;
+end;
+
 procedure TPlaylistTest.TwoWithTheSameName;
 var
   M: TPlayListManager;
@@ -700,7 +761,8 @@ end;
 
 procedure TPlaylistTest.NamesThatAreNoFileNames;
 const
-  NAMES: array[0..7] of UTF8String = ('xmas', '80s/xmas', 'a\xmas', 'Was nun?', 'Party: 2026', '*', '..', 'Ende.');
+  NAMES: array[0..12] of UTF8String = ('xmas', '80s/xmas', 'a\xmas', 'Was nun?', 'Party: 2026', '*', '..', 'Ende.',
+    'CON', 'nul.txt', 'Aux', 'com1', 'LPT9.upl');
 var
   M: TPlayListManager;
   I, N, K: integer;

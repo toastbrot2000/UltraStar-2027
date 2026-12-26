@@ -298,13 +298,22 @@ end;
 function FileNameFor(const Name: UTF8String): UTF8String;
 var
   I: integer;
+  Stem: UTF8String;
 begin
   Result := Name;
   for I := 1 to Length(Result) do
     if Result[I] in [#0..#31, '\', '/', ':', '*', '?', '"', '<', '>', '|'] then
       Result[I] := '_';
   Result := Trim(Result);
-  if (Result = '') or (Result[1] = '.') then
+  // Windows keeps device names for itself, also with an extension ("con.txt");
+  // found by UltraStar CE (pull request #655)
+  Stem := Result;
+  I := Pos('.', Stem);
+  if I > 0 then
+    Stem := Copy(Stem, 1, I - 1);
+  Stem := UpperCase(TrimRight(Stem));
+  if (Result = '') or (Result[1] = '.') or (Stem = 'CON') or (Stem = 'PRN') or (Stem = 'AUX') or (Stem = 'NUL') or
+     ((Length(Stem) = 4) and ((Copy(Stem, 1, 3) = 'COM') or (Copy(Stem, 1, 3) = 'LPT')) and (Stem[4] in ['1'..'9'])) then
     Result := '_' + Result;
 end;
 

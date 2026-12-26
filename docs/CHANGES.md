@@ -33,10 +33,10 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 
 ## Fixed
 - A song whose audio file cannot be played says so instead of ending with no points.
-- Playlist names may hold any character. A slash or a question mark in one could overwrite another list or stop the game.
+- Playlist names may hold any character. A slash or a question mark in one could overwrite another list or stop the game. Names that Windows keeps for devices (CON, NUL, COM1 and so on, also with an extension) get a "_" in front of the file name, as UltraStar CE found (pull request #655).
 - A damaged score file no longer stops the start. It is kept beside the new one.
 - The frame limiter missed screen refreshes.
-- Playlists keep songs that are missing at the moment instead of dropping them when they are saved.
+- Playlists keep songs that are missing at the moment instead of dropping them when they are saved. Two tests from UltraStar CE's pull request #654 cover it: the whole library missing, and a song that comes back landing in its old place.
 - A microphone that is plugged in after the start is found.
 - The sound comes back by itself when the output device was taken away (unplugged, or used alone by another program), the game tries again every two seconds. Taken over from UltraStar Deluxe: pull request #1533 by basisbit, commit `c3a953b8`, GPL-2.0-or-later.
 

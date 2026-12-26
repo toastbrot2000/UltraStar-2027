@@ -1,4 +1,9 @@
 // Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
+// The background decoding (decode thread, frame ring buffer) comes from
+// UltraStar Community Edition (https://github.com/UltraStar-CE/USCE,
+// GPL-2.0-or-later): commit f812e536 by Manuel Atance, commits 6f900edd,
+// a87fea6b and d8f1526d by Daniel Gruss. Prepare and the test hook
+// USDX_TEST_SLOW_VIDEO were adapted for this fork.
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -803,7 +808,7 @@ begin
     Log.LogError('Could not create video decode synchronization: ' + SDL_GetError(), 'TVideoPlayback_ffmpeg.Open');
     Exit;
   end;
-  fDecodeThread := SDL_CreateThread(@VideoDecodeThreadMain, 'USCE video decoder', Self);
+  fDecodeThread := SDL_CreateThread(@VideoDecodeThreadMain, 'video decoder', Self);
   if (fDecodeThread = nil) then
     Log.LogError('Could not create video decode thread: ' + SDL_GetError(), 'TVideoPlayback_ffmpeg.Open');
   Result := fDecodeThread <> nil;
@@ -1090,6 +1095,10 @@ end;
  * @param pts will be updated to the presentation time of the decoded frame.
  * returns true if a frame could be decoded. False if an error or EOF occured.
  *}
+var
+  // test hook: ms of extra work per frame, to see what a slow computer does
+  TestSlowVideo: integer = -1;
+
 function TVideo_FFmpeg.DecodeFrame(): boolean;
 var
   FrameFinished: Integer;
@@ -1101,6 +1110,10 @@ var
   fileSize: int64;
   urlError: integer;
 begin
+  if TestSlowVideo < 0 then
+    TestSlowVideo := StrToIntDef(GetEnvironmentVariable('USDX_TEST_SLOW_VIDEO'), 0);
+  if TestSlowVideo > 0 then
+    SDL_Delay(TestSlowVideo);
   Result := false;
   FrameFinished := 0;
   AVPacket := nil;
@@ -1204,20 +1217,26 @@ begin
   Result := true;
 end;
 
+// Waits (at most Budget ms) until the decode thread has a frame for Time
+// ready, or the video ended. Any thread may call it; it only looks.
 function TVideo_FFmpeg.Prepare(Time: real; Budget: cardinal): boolean;
 var
   Since: cardinal;
+  Ready: boolean;
 begin
   Result := true;
-  if not fOpened or fFrameTexValid then
+  if not fOpened or fFrameTexValid or (fDecodeThread = nil) then
     Exit;
   Since := SDL_GetTicks;
   repeat
-    // the end of the video
-    if not DecodeFrame() then
+    SDL_LockMutex(fLock);
+    Ready := fDecoderEOF or (fSlotCount >= Length(fSlots)) or
+      ((fSlotCount > 0) and not fSeekPending and
+       (fSlots[(fSlotHead + fSlotCount - 1) mod Length(fSlots)].Time >= Time - 1.5 * fFrameDuration));
+    SDL_UnlockMutex(fLock);
+    if Ready then
       Exit;
-    if fFrameTime >= Time - 1.5 * fFrameDuration then
-      Exit;
+    SDL_Delay(2);
   until SDL_GetTicks - Since >= Budget;
   Result := false;
 end;

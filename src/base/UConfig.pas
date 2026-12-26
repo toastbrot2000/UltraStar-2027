@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -130,6 +131,9 @@ const
    // TODO: inline the contents of ../../VERSION instead
    USDX_VERSION = '2026.12.0+dev';
 
+  // of this fork, the installer takes it from here; the tag of a release is v1.0.0
+  FORK_VERSION = '1.0.0';
+
   (*
    * FPC version numbers are already defined as built-in macros:
    *   FPC_VERSION (MAJOR)
@@ -182,12 +186,6 @@ const
 
   {$ENDIF}
 
-  {$IFDEF HaveProjectM}
-  PROJECTM_VERSION = (PROJECTM_VERSION_MAJOR * VERSION_MAJOR) +
-                     (PROJECTM_VERSION_MINOR * VERSION_MINOR) +
-                     (PROJECTM_VERSION_RELEASE * VERSION_RELEASE);
-  {$ENDIF}
-
   {$IFDEF HavePortaudio}
   PORTAUDIO_VERSION = (PORTAUDIO_VERSION_MAJOR * VERSION_MAJOR) +
                       (PORTAUDIO_VERSION_MINOR * VERSION_MINOR) +
@@ -200,7 +198,7 @@ implementation
 
 function USDXVersionStr(): string;
 begin
-  Result := 'UltraStar Deluxe - www.usdx.eu - v' + USDX_VERSION;
+  Result := 'UltraStar 2027';
 end;
 
 end.

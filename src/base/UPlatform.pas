@@ -51,12 +51,13 @@ type
     procedure Halt; virtual;
 
     function GetLogPath:        IPath; virtual; abstract;
+    {$IFDEF DARWIN}
     function GetMusicPath:      IPath; virtual; abstract;
+    {$ENDIF}
     function GetGameSharedPath: IPath; virtual; abstract;
     function GetGameUserPath:   IPath; virtual; abstract;
     function GetBacktraceFunction: TBacktraceStrFunc; virtual;
     function GetModifiableAssetPaths: IInterfaceList; virtual; abstract;
-    function GetWebsitePaths: IInterfaceList; virtual; abstract;
   end;
 
   function Platform(): TPlatform;
@@ -66,6 +67,7 @@ implementation
 uses
   SysUtils,
   {$IF Defined(MSWINDOWS)}
+  Windows,
   UPlatformWindows,
   {$ELSEIF Defined(DARWIN)}
   UPlatformMacOS,
@@ -110,8 +112,18 @@ end;
 function TPlatform.GetExecutionDir(): IPath;
 var
   ExecName, ExecDir: IPath;
+  {$IFDEF MSWINDOWS}
+  Buffer: array[0..32767] of WideChar;
+  Full: WideString;
+  {$ENDIF}
 begin
+  {$IFDEF MSWINDOWS}
+  // ParamStr is in the code page of Windows: a folder like "Jörg" was not found
+  SetString(Full, PWideChar(@Buffer[0]), GetModuleFileNameW(0, @Buffer[0], Length(Buffer)));
+  ExecName := Path(Full);
+  {$ELSE}
   ExecName := Path(ParamStr(0));
+  {$ENDIF}
   ExecDir := ExecName.GetPath;
   Result := ExecDir.GetAbsolutePath();
 end;

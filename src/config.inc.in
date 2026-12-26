@@ -6,14 +6,6 @@
 {* Libraries *}
 
 {$IF Defined(IncludeConstants)}
-  lua_lib_name = '@lua_LIB_NAME@';
-  LUA_VERSION_INT     = @lua_VERSION_INT@;
-  LUA_VERSION_RELEASE = '@lua_VERSION_RELEASE@';
-  LUA_VERSION_MINOR   = '@lua_VERSION_MINOR@';
-  LUA_VERSION_MAJOR   = '@lua_VERSION_MAJOR@';
-  LUA_VERSION         = '@lua_VERSION@';
-  LUA_INTEGER_BITS    = @LUA_INTEGER_BITS@;
-
   SDL2_VERSION_MAJOR   = @sdl2_VERSION_MAJOR@;
   SDL2_VERSION_MINOR   = @sdl2_VERSION_MINOR@;
   SDL2_VERSION_RELEASE = @sdl2_VERSION_RELEASE@;
@@ -76,15 +68,6 @@
   {$IFEND}
 {$IFEND}
 
-
-{$@DEFINE_HAVE_PROJECTM@ HaveProjectM}
-{$IF Defined(HaveProjectM) and Defined(IncludeConstants)}
-  PROJECTM_VERSION_MAJOR   = @libprojectM_VERSION_MAJOR@;
-  PROJECTM_VERSION_MINOR   = @libprojectM_VERSION_MINOR@;
-  PROJECTM_VERSION_RELEASE = @libprojectM_VERSION_RELEASE@;
-  PROJECTM_VERSION_INT = @libprojectM_VERSION_INT@;
-{$IFEND}
-
 {$@DEFINE_HAVE_PORTAUDIO@ HavePortaudio}
 {$IF Defined(HavePortaudio) and Defined(IncludeConstants)}
   PORTAUDIO_VERSION_MAJOR   = @portaudio_VERSION_MAJOR@;
@@ -92,31 +75,3 @@
   PORTAUDIO_VERSION_RELEASE = @portaudio_VERSION_RELEASE@;
 {$IFEND}
 
-{$@DEFINE_HAVE_PORTMIDI@ UsePortMidi}
-{$IFDEF MSWINDOWS}
-  {$DEFINE UseMIDIPort}
-{$IFEND}
-{$IF Defined(UsePortMidi)}
-  {$DEFINE UseMIDIPort}
-{$IFEND}
-{$@DEFINE_HAVE_MIDI_EMU@ UseMidiEmu}
-{$IF Defined(UseMidiEmu)}
-  {$DEFINE UseMidiEmu}
-  // Ensure the midi unit block is compiled so the emulation unit is included
-  {$DEFINE UseMIDIPort}
-  // When MidiEmu is enabled we want to avoid compiling other midi backends
-  // to prevent accidental use of system synths or PortMidi. Undef those
-  // flags here so downstream conditional blocks stay disabled.
-  {$UNDEF UsePortMidi}
-  {$UNDEF UsePortTime}
-{$IFEND}
-{$@DEFINE_HAVE_PORTTIME@ UsePortTime}
-{$@DEFINE_HAVE_PORTTIME@ PortTime_in_@porttime_LIB_NAME@}
-{$IF Defined(IncludeConstants)}
-  porttime_lib_name = '@porttime_LIB_NAME@';
-{$IFEND}
-
-{$@DEFINE_USE_OPENCV_CWRAPPER@ UseOpenCVWrapper}
-{$@DEFINE_OPENCV_CORE_STANDALONE@ OpenCVCoreStandalone}
-{$@DEFINE_OPENCV_IMGPROC_STANDALONE@ OpenCVImgprocStandalone}
-{$@DEFINE_OPENCV_VIDEOIO_STANDALONE@ OpenCVVideoioStandalone}

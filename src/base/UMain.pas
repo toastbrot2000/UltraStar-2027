@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -65,74 +66,79 @@ const
  *}
 procedure MainThreadExec(Proc: TMainThreadExecProc; Data: Pointer);
 
+function PopupVisible: boolean; // a message covers the screen
+
 implementation
 
 uses
+  USetups,
+  UCompanion,
+  UPhone,
+  UUpdate,
   math,
   UCommandLine,
   UCommon,
   UConfig,
   UDataBase,
-  UDllManager,
   UDisplay,
   UGraphic,
-  UGraphicClasses,
-  UHelp,
   UIni,
   UJoystick,
   ULanguage,
   ULog,
   UPathUtils,
   UPlaylist,
+  UPopup,
   UMusic,
   URecord,
   UBeatTimer,
   UPlatform,
   URenderer,
   UScreenSingController,
-  USkins,
   USongs,
-  UThemes,
+  UTestScript,
   UParty,
-  UPartyTournament,
-  ULuaCore,
-  ULuaRenderer,
-  ULuaLog,
-  ULuaText,
-  ULuaParty,
-  ULuaScreenSing,
   UTime,
-  UWebcam;
-  //UVideoAcinerella;
+  UProfiles,
+  USongArt;
 
 // starts singing the song given with the -song parameter
 procedure StartSingleSong;
-var
-  I: integer;
 begin
   if (Songs.SongList.Count = 0) then
   begin
     Log.LogError('Could not load song: ' + Params.Song.ToNative, 'StartSingleSong');
     ExitCode := 1;
-    Display.Fade := 0;
-    Display.NextScreenWithCheck := nil;
-    Display.CheckOK := true;
+    Display.Quit;
     Exit;
   end;
 
-  // with tabs enabled the first entry is the category button
-  for I := 0 to High(CatSongs.Song) do
-  begin
-    if not CatSongs.Song[I].Main then
-    begin
-      CatSongs.Selected := I;
-      Break;
-    end;
-  end;
+  CatSongs.Selected := 0;
 
-  ScreenName.LoadPlayersFromIni;
-  ScreenSing := TScreenSingController.Create;
+  ApplySingers;
   Display.CurrentScreen^.FadeTo(@ScreenSing);
+end;
+
+// True if one of the global popups covers the current screen
+function PopupVisible: boolean;
+begin
+  Result := Assigned(Popup) and Popup.Visible;
+end;
+
+// A controller button was pressed: the current screen decides first, then the
+// button acts like its default key
+procedure HandlePadButton(Pad: integer; Button: TPadButton; Repeated: boolean);
+var
+  Key: TSDL_KeyCode;
+begin
+  // drop input when changing screens
+  if Assigned(Display.NextScreen) or not Assigned(Display.CurrentScreen) then
+    Exit;
+  if not PopupVisible and Display.CurrentScreen^.ParseController(Pad, Button, Repeated) then
+    Exit;
+  Key := PadDefaultKey(Button);
+  if Key <> 0 then
+    PushPadKey(Key, Repeated);
 end;
 
 procedure Main;
@@ -147,6 +153,7 @@ begin
     SetMultiByteFileSystemCodePage(CP_UTF8);
     SetMultiByteRTLFileSystemCodePage(CP_UTF8);
     {$ENDIF}
+    Randomize; // another video behind the menu at every start
     WindowTitle := USDXVersionStr;
 
     Platform.Init;
@@ -156,7 +163,8 @@ begin
     // Commandline Parameter Parser
     Params := TCMDParams.Create;
 
-    if Platform.TerminateIfAlreadyRunning(WindowTitle) then
+    // test scripts run unseen beside a game in use
+    if (SysUtils.GetEnvironmentVariable('USDX_HIDDEN') = '') and Platform.TerminateIfAlreadyRunning(WindowTitle) then
       Exit;
 
     // fix floating-point exceptions (FPE)
@@ -179,12 +187,9 @@ begin
     SDL_Init(SDL_INIT_VIDEO or SDL_INIT_TIMER);
     //SDL_EnableUnicode(1);  //not necessary in SDL2 any more
 
-    // create luacore first so other classes can register their events
-    LuaCore := TLuaCore.Create;
 
 
     USTime := TTime.Create;
-    VideoBGTimer := TRelativeTimer.Create;
 
     // Language
     Log.LogStatus('Initialize Paths', 'Initialization');
@@ -196,44 +201,30 @@ begin
     // add const values:
     Language.AddConst('US_VERSION', USDXVersionStr);
 
-    // Skin
-    Log.BenchmarkStart(1);
-    Log.LogStatus('Loading Skin List', 'Initialization');
-    Skin := TSkin.Create;
-
-    Log.LogStatus('Loading Theme List', 'Initialization');
-    Theme := TTheme.Create;
-    Log.LogStatus('Website-Manager', 'Initialization');
-    DLLMan := TDLLMan.Create;   // Load WebsiteList
     Log.LogStatus('DataBase System', 'Initialization');
     DataBase := TDataBaseSystem.Create;
 
-    if (Params.ScoreFile.IsUnset) then
-      DataBase.Init(Platform.GetGameUserPath.Append('Ultrastar.db'))
-    else
-      DataBase.Init(Params.ScoreFile);
+    DataBase.Init(Platform.GetGameUserPath.Append('Ultrastar.db'));
 
     // Ini + Paths
     Log.LogStatus('Load Ini', 'Initialization');
     Ini := TIni.Create;
     Ini.Load;
+    if DataBase.Damaged <> '' then
+      ShowMessage(Format(Language.Translate('SCORES_DAMAGED'), [DataBase.Damaged]));
 
-    // Help
-    Log.LogStatus('Load Help', 'Initialization');
-    Help := THelp.Create;
-
-    // it is possible that this is the first run, create a .ini file if neccessary
-    Log.LogStatus('Write Ini', 'Initialization');
-    Ini.Save;
-
-    // Theme
-    Theme.LoadTheme(Ini.Theme, Ini.Color);
+    // the first run
+    if not Ini.Filename.IsFile then
+      Ini.Save;
 
     // Sound
     InitializeSound();
 
     // Lyrics-engine with media reference timer
     LyricsState := TLyricsState.Create();
+
+    Profiles := TProfiles.Create;
+    RestoreSingers;
 
     // Graphics
     Initialize3D(WindowTitle);
@@ -242,44 +233,23 @@ begin
     Log.LogStatus('Playlist Manager', 'Initialization');
     PlaylistMan := TPlaylistManager.Create;
 
-    // GoldenStarsTwinkleMod
-    Log.LogStatus('Effect Manager', 'Initialization');
-    GoldenRec := TEffectManager.Create;
-
-    // Joypad
-    if (Ini.Joypad = 1) or (Params.Joypad) then
-    begin
-      InitializeJoystick;
-    end;
+    PadHandler := HandlePadButton;
+    // test scripts must also work while another window is in front
+    if not Params.TestScript.IsUnset then
+      SDL_SetHint('SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS', '1');
+    InitializeJoystick;
     
-    // Webcam
-    //Log.LogStatus('WebCam', 'Initialization');
-    Webcam := TWebcam.Create;
+    Setups := TSetups.Create;
+    Companion := TCompanion.Create;
+    Phone := TPhone.Create;
+    Update := TUpdate.Create;
 
-    // Lua
-    Party := TPartyGame.Create;
-    PartyTournament := TPartyTournament.Create;
+    Party := TParty.Create;
+    ApplySingers;
+    ScreenSing := TScreenSingController.Create;
 
-    LuaCore.RegisterModule('Log', ULuaLog_Lib_f);
-    LuaCore.RegisterModule('Renderer', ULuaRenderer_Lib_f);
-    LuaCore.RegisterModule('Text', ULuaText_Lib_f);
-    LuaCore.RegisterModule('Party', ULuaParty_Lib_f);
-    LuaCore.RegisterModule('ScreenSing', ULuaScreenSing_Lib_f);
-
-    LuaCore.LoadPlugins;
-
-    LuaCore.DumpPlugins;
-
-    { prepare software cursor }
-    Display.SetCursor;
-
-    {**
-      * Start background music
-      *}
     if Params.Song.IsSet then
-      StartSingleSong
-    else
-      SoundLib.StartBgMusic;
+      StartSingleSong;
 
     //------------------------------
     // Start Mainloop
@@ -304,16 +274,26 @@ begin
          DataBase.Destroy();
     end;
 
+    if Assigned(Ini) then
+      Ini.SaveWindow;
     Log.LogStatus('Finalize Media', 'Finalization');
     FinalizeMedia();
 
     FinalizeJoyStick;
 
+    // before the graphics, they hold textures
+    SongArtFree;
+    FreeAndNil(Phone);
+    FreeAndNil(Companion);
+    FreeAndNil(Profiles);
+
     Log.LogStatus('Uninitialize 3D', 'Finalization');
+    FreeAndNil(Setups);
     Finalize3D();
 
     Log.LogStatus('Finalize SDL', 'Finalization');
     SDL_Quit();
+    FreeAndNil(Update); // may start the installer, so it is the last one
 
     Log.LogStatus('Finalize Log', 'Finalization');
   {$IFNDEF Debug}
@@ -336,8 +316,23 @@ begin
   if enabled then StartTextInput else StopTextInput;
 end;
 
-procedure MainLoop;
+// True if waiting for the screen refresh already keeps the game at or below
+// MaxFPS. Sleeping on top of that makes the game miss refreshes: a sleep often
+// ends a little late, and each time that costs a whole frame.
+function VSyncLimitsFrames(MaxFPS: integer): boolean;
 var
+  Mode: TSDL_DisplayMode;
+begin
+  Result := Renderer.VSync and
+            (SDL_GetCurrentDisplayMode(Max(0, SDL_GetWindowDisplayIndex(Screen)), @Mode) = 0) and
+            (Mode.refresh_rate > 0) and (Mode.refresh_rate <= MaxFPS + 1);
+end;
+
+procedure MainLoop;
+const
+  cUnsyncedFrames = 30;
+var
+  FastFrames:       integer;
   Delay:            integer;
   TicksCurrent:     cardinal;
   TicksBeforeFrame: cardinal;
@@ -346,12 +341,13 @@ var
   I,J: Integer;
   BackTraceFunction: TBacktraceStrFunc;
 begin
-  Max_FPS := Ini.MaxFramerateGet;
+  Max_FPS := Ini.MaxFramerate;
   // need to explicitly stop this because it appears to be started by default
   SDL_StopTextInput;
   Done := false;
   J := 1;
   CountSkipTime();
+  FastFrames := 0;
   repeat
     try
     begin
@@ -365,16 +361,28 @@ begin
 
       // reload the songs if requested (F5)
       ReloadSongsIfRequested;
+      Companion.Tick;
+      Phone.Tick;
+      Update.Tick;
 
       // display
       Done := not Display.Draw;
+      if not TestScriptTick then
+        Done := true;
       Renderer.SwapBuffers;
 
       // FPS limiter
       TicksCurrent := SDL_GetTicks;
       Delay := 1000 div MAX_FPS - (TicksCurrent - TicksBeforeFrame);
 
-      if Delay >= 1 then
+      // the swap returns at once if the driver ignores vsync or the window is
+      // minimized; only then the limiter is needed in addition to vsync
+      if Delay > 500 div MAX_FPS then
+        Inc(FastFrames)
+      else
+        FastFrames := 0;
+
+      if (Delay >= 1) and ((FastFrames >= cUnsyncedFrames) or not VSyncLimitsFrames(MAX_FPS)) then
         SDL_Delay(Delay);
 
       CountSkipTime;
@@ -396,7 +404,9 @@ begin
           Report := Report + BackTraceFunction(ExceptAddr);
           for I := 0 to ExceptFrameCount - 1 do
             Report := Report + LineEnding + BackTraceFunction(ExceptFrames[I]);
-          ShowMessage(Report);
+          Log.LogError(Report, 'MainLoop');
+          if Params.TestScript.IsUnset then
+            ShowMessage(Report);
           done := true;
         end
         else
@@ -409,49 +419,35 @@ begin
 
 end;
 
-procedure DoQuit;
+// F11 and Alt+Enter
+procedure ToggleFullScreen;
 begin
-  // if question option is enabled then show exit popup
-  if (Ini.AskbeforeDel = 1) then
-  begin
-    Display.CurrentScreen^.CheckFadeTo(nil,'MSG_QUIT_USDX');
-  end
-  else // if ask-for-exit is disabled then simply exit
-  begin
-    Display.Fade := 0;
-    Display.NextScreenWithCheck := nil;
-    Display.CheckOK := true;
-  end;
+  SwitchFullScreen(not Ini.FullScreen);
+  Ini.Save;
 end;
 
 procedure CheckEvents;
 var
   Event:     TSDL_event;
-  SimEvent:  TSDL_event;
   KeyCharUnicode: UCS4Char;
   SimKey: LongWord;
   mouseDown: boolean;
   mouseBtn:  integer;
   mouseX, mouseY: PInt;
-  KeepGoing: boolean;
   SuppressKey: boolean;
   UpdateMouse: boolean;
 begin
-  KeepGoing := true;
   SuppressKey := false;
   while (SDL_PollEvent(@Event) <> 0) do
   begin
     case Event.type_ of
       SDL_QUITEV:
       begin
-        Display.Fade := 0;
-        Display.NextScreenWithCheck := nil;
-        Display.CheckOK := true;
+        Display.Quit;
       end;
 
       SDL_MOUSEMOTION, SDL_MOUSEBUTTONDOWN, SDL_MOUSEBUTTONUP, SDL_MOUSEWHEEL:
       begin
-        if (Ini.Mouse > 0) then
         begin
           UpdateMouse := true;
           case Event.type_ of
@@ -460,16 +456,12 @@ begin
               mouseDown := true;
               mouseBtn  := Event.button.button;
               CheckMouseButton := true;
-              if (mouseBtn = SDL_BUTTON_LEFT) or (mouseBtn = SDL_BUTTON_RIGHT) then
-                Display.OnMouseButton(true);
             end;
             SDL_MOUSEBUTTONUP:
             begin
               mouseDown := false;
               mouseBtn  := Event.button.button;
               CheckMouseButton := false;
-              if (mouseBtn = SDL_BUTTON_LEFT) or (mouseBtn = SDL_BUTTON_RIGHT) then
-                Display.OnMouseButton(false);
             end;
             SDL_MOUSEMOTION:
             begin
@@ -495,51 +487,28 @@ begin
           end;
 
           if UpdateMouse then
-          begin
-            // used to update mouse coords and allow the relative mouse emulated by joystick axis motion
-            if assigned(Joy) then Joy.OnMouseMove(EnsureRange(Event.button.X, 0, 799),
-                                                  EnsureRange(Event.button.Y, 0,599));
-
-            Display.MoveCursor(Event.button.X * 800 * Screens / ScreenW,
-                               Event.button.Y * 600 / ScreenH);
-          end;
+            Display.MouseMoved;
 
           if not Assigned(Display.NextScreen) then
           begin //drop input when changing screens
-            if (ScreenPopupError <> nil) and (ScreenPopupError.Visible) then
-              KeepGoing := ScreenPopupError.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupInfo <> nil) and (ScreenPopupInfo.Visible) then
-              KeepGoing := ScreenPopupInfo.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupCheck <> nil) and (ScreenPopupCheck.Visible) then
-              KeepGoing := ScreenPopupCheck.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupInsertUser <> nil) and (ScreenPopupInsertUser.Visible) then
-              KeepGoing := ScreenPopupInsertUser.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupSendScore <> nil) and (ScreenPopupSendScore.Visible) then
-              KeepGoing := ScreenPopupSendScore.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupScoreDownload <> nil) and (ScreenPopupScoreDownload.Visible) then
-              KeepGoing := ScreenPopupScoreDownload.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
-            else if (ScreenPopupHelp <> nil) and (ScreenPopupHelp.Visible) then
-              KeepGoing := ScreenPopupHelp.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y)
+            if PopupVisible then
+              Popup.ParseMouse(mouseDown)
             else
-            begin
-              KeepGoing := Display.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y);
-
-              // if screen wants to exit
-              if not KeepGoing then
-                DoQuit;
-            end;
+              Display.ParseMouse(mouseBtn, mouseDown, Event.button.x, Event.button.y);
           end;
         end;
       end;
       SDL_WINDOWEVENT://SDL_WINDOWEVENT_RESIZED:
       begin
         case Event.window.event of
-          SDL_WINDOWEVENT_MOVED: OnWindowMoved(Event.window.data1, Event.window.data2);
           SDL_WINDOWEVENT_RESIZED: OnWindowResized(Event.window.data1, Event.window.data2);
         end
       end;
       SDL_KEYDOWN, SDL_TEXTINPUT:
         begin
+          if (Event.type_ = SDL_KEYDOWN) and (Event.key.keysym.unicode <> cPadKeyMark) then
+            LastInputDevice := idKeyboard;
+
           // translate CTRL-A (ASCII 1) - CTRL-Z (ASCII 26) to correct charcodes.
           // keysyms (SDLK_A, ...) could be used instead but they ignore the
           // current key mapping (if 'a' is pressed on a French keyboard the
@@ -554,11 +523,7 @@ begin
           begin
             if (SDL_GetModState and (KMOD_LSHIFT + KMOD_RSHIFT + KMOD_LCTRL + KMOD_RCTRL + KMOD_LALT  + KMOD_RALT) = KMOD_LALT) then
             begin
-              if SwitchVideoMode(Mode_Fullscreen) = Mode_Fullscreen then Ini.FullScreen := 1
-              else Ini.FullScreen := 0;
-              Ini.Save();
-              Display.SetCursor;
-
+              ToggleFullScreen;
               Break;
             end;
           end;
@@ -591,50 +556,15 @@ begin
             // if print is pressed -> make screenshot and save to screenshot path
             if (SimKey = SDLK_SYSREQ) or (SimKey = SDLK_PRINTSCREEN) then
               Display.HandleSDLScreenshotKey(SimKey, Event.key.keysym._mod)
-            // if there is a visible popup then let it handle input instead of underlying screen
-            // shoud be done in a way to be sure the topmost popup has preference (maybe error, then check)
-            else if (ScreenPopupError <> nil) and (ScreenPopupError.Visible) then
-              KeepGoing := ScreenPopupError.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupInfo <> nil) and (ScreenPopupInfo.Visible) then
-              KeepGoing := ScreenPopupInfo.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupCheck <> nil) and (ScreenPopupCheck.Visible) then
-              KeepGoing := ScreenPopupCheck.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupInsertUser <> nil) and (ScreenPopupInsertUser.Visible) then
-              KeepGoing := ScreenPopupInsertUser.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupSendScore <> nil) and (ScreenPopupSendScore.Visible) then
-              KeepGoing := ScreenPopupSendScore.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupScoreDownload <> nil) and (ScreenPopupScoreDownload.Visible) then
-              KeepGoing := ScreenPopupScoreDownload.ParseInput(SimKey, KeyCharUnicode, true)
-            else if (ScreenPopupHelp <> nil) and (ScreenPopupHelp.Visible) then
-              KeepGoing := ScreenPopupHelp.ParseInput(SimKey, KeyCharUnicode, true)
+            // a message is over the screen
+            else if PopupVisible then
+              Popup.ParseInput(SimKey)
             else if (Display.ShouldHandleInput(LongWord(SimKey), KeyCharUnicode, true, SuppressKey)) then
-            begin
-              // check if screen wants to exit
-              KeepGoing := Display.ParseInput(SimKey, KeyCharUnicode, true);
-
-              // if screen wants to exit
-              if not KeepGoing then
-                DoQuit;
-
-            end;
+              Display.ParseInput(SimKey, KeyCharUnicode, true);
 
             if (not SuppressKey and (Event.key.keysym.sym = SDLK_F11)) then // toggle full screen
             begin
-              if (CurrentWindowMode <> Mode_Fullscreen) then // only switch borderless fullscreen in windowed mode
-              begin
-                if SwitchVideoMode(Mode_Borderless) = Mode_Borderless then
-                begin
-                  Ini.FullScreen := 2;
-                end
-                else
-                begin
-                  Ini.FullScreen := 0;
-                end;
-                Ini.Save();
-                Display.SetCursor;
-              end;
-
-              //glViewPort(0, 0, ScreenW, ScreenH);
+              ToggleFullScreen;
             end;
           end;
         end;
@@ -658,18 +588,9 @@ begin
     end; // case
   end; // while
 
-  if Display.NeedsCursorUpdate() then
-  begin
+  if Assigned(Joy) then
+    Joy.Update;
 
-
-    // push a generated event onto the queue in order to simulate a mouse movement
-    // the next tick will poll the motion event and handle it just like a real input
-    SDL_GetMouseState(@mouseX, @mouseY);
-    SimEvent.user.type_ := SDL_MOUSEMOTION;
-    SimEvent.button.x := longint(mouseX);
-    SimEvent.button.y := longint(mouseY);
-    SDL_PushEvent(@SimEvent);
-  end;
 end;
 
 procedure MainThreadExec(Proc: TMainThreadExecProc; Data: Pointer);

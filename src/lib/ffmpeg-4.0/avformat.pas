@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see CHANGES.md
 // UltraStar Deluxe - Karaoke Game
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Contains material translated from the FFmpeg C headers,
@@ -78,7 +79,7 @@ type
     we_do_not_use_priv_data: pointer;
     time_base: TAVRational; 
     start_time: cint64;
-    we_do_not_use_duration: cint64;
+    duration: cint64;
     we_do_not_use_nb_frames: cint64;
     disposition: cint;
     we_do_not_use_discard: cenum;

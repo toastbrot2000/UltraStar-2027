@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -38,14 +39,12 @@ uses
 
 type
   TScreenMode = (scmDefault, scmFullscreen, scmWindowed);
-  TSplitMode = (spmDefault, spmNoSplit, spmSplit);
 
   {**
    * Reads infos from ParamStr and set some easy interface variables
    *}
   TCMDParams = class
     private
-      fLanguage:   string;
       fResolution: string;
 
       procedure ShowHelp();
@@ -53,8 +52,6 @@ type
       procedure ReadParamInfo;
       procedure ResetVariables;
 
-      function GetLanguage:   integer;
-      function GetResolution: integer;
     public
       // some boolean variables set when reading infos
       Debug:      boolean;
@@ -62,24 +59,15 @@ type
       NoLog:      boolean;
       CheckSongs: boolean;
       ScreenMode: TScreenMode;
-      Joypad:     boolean;
-      Split:      TSplitMode;
 
-      // some value variables set when reading infos {-1: Not Set, others: Value}
-      Depth:      integer;
-      Screens:    integer;
 
       // some strings set when reading infos {Length=0: Not Set}
-      SongPath:   IPath;
       ConfigFile: IPath;
-      ScoreFile:  IPath;
       Song:       IPath;
+      TestScript: IPath;
 
       Renderer: string;
 
-      // pseudo integer values
-      property Language:      integer read GetLanguage;
-      property Resolution:    integer read GetResolution;
 
       property CustomResolution:    string read fResolution;
 
@@ -136,6 +124,7 @@ begin
   writeln('  '+ Fmt(cDebug) +' : Display Debugging info');
   writeln('  '+ Fmt(cCheckSongs) +' : Fully validate song files during startup');
   writeln('  '+ Fmt(cSong + ' <file>') +' : Sing only the given song file, then exit');
+  writeln('  '+ Fmt('testscript <f>') +' : Developer tool: play back scripted input, see UTestScript.pas');
   writeln;
 
   platform.halt;
@@ -151,20 +140,13 @@ begin
   NoLog       := false;
   CheckSongs  := false;
   ScreenMode  := scmDefault;
-  Joypad      := False;
-  Split       := spmDefault;
 
-  // some value variables set when reading infos {-1: Not Set, others: Value}
   fResolution := '';
-  fLanguage   := '';
-  Depth       := -1;
-  Screens     := -1;
 
   // some strings set when reading infos {Length=0 Not Set}
-  SongPath    := PATH_NONE;
   ConfigFile  := PATH_NONE;
-  ScoreFile   := PATH_NONE;
   Song        := PATH_NONE;
+  TestScript  := PATH_NONE;
 end;
 
 {**
@@ -205,56 +187,6 @@ begin
         ScreenMode  := scmFullscreen
       else if (Command = 'window') then
         ScreenMode  := scmWindowed
-      else if (Command = 'joypad') then
-        Joypad    := True
-      else if (Command = 'split') then
-        Split     := spmSplit
-      else if (Command = 'nosplit') then
-        Split     := spmNoSplit
-
-      // integer variables
-      else if (Command = 'depth') then
-      begin
-        // check if there is another Parameter to get the Value from
-        if (PCount > I) then
-        begin
-          Command := ParamStr(I + 1);
-
-          // check for valid value
-          // FIXME: guessing an array-index of depth is very error prone.
-          If (Command = '16') then
-            Depth := 0
-          Else If (Command = '32') then
-            Depth := 1;
-        end;
-      end
-
-      else if (Command = 'screens') then
-      begin
-        // check if there is another parameter to get the value from
-        if (PCount > I) then
-        begin
-          Command := ParamStr(I + 1);
-
-          // check for valid value
-          If (Command = '1') then
-            Screens := 0
-          Else If (Command = '2') then
-            Screens := 1;
-        end;
-      end
-
-      // pseudo integer values
-      else if (Command = 'language') then
-      begin
-        // check if there is another parameter to get the value from
-        if (PCount > I) then
-        begin
-          // write value to string
-          fLanguage := Lowercase(ParamStr(I + 1));
-        end;
-      end
-
       else if (Command = 'resolution') then
       begin
         // check if there is another parameter to get the value from
@@ -266,16 +198,6 @@ begin
       end
 
       // string values
-      else if (Command = 'songpath') then
-      begin
-        // check if there is another parameter to get the value from
-        if (PCount > I) then
-        begin
-          // write value to string
-          SongPath := Path(ParamStr(I + 1));
-        end;
-      end
-
       else if (Command = 'configfile') then
       begin
         // check if there is another parameter to get the value from
@@ -290,16 +212,6 @@ begin
         end;
       end
 
-      else if (Command = 'scorefile') then
-      begin
-        // check if there is another parameter to get the value from
-        if (PCount > I) then
-        begin
-          // write value to string
-          ScoreFile := Path(ParamStr(I + 1));
-        end;
-      end
-
       else if (Command = cSong) then
       begin
         // check if there is another parameter to get the value from
@@ -308,6 +220,13 @@ begin
           // write value to string
           Song := Path(ParamStr(I + 1)).GetAbsolutePath;
         end;
+      end
+
+      else if (Command = 'testscript') then
+      begin
+        // check if there is another parameter to get the value from
+        if (PCount > I) then
+          TestScript := Path(ParamStr(I + 1)).GetAbsolutePath;
       end
 
       else if (Command = 'renderer') then
@@ -324,37 +243,6 @@ begin
 
   end;
 
-{
-  Log.LogInfo('Screens: ' + Inttostr(Screens));
-  Log.LogInfo('Depth: ' + Inttostr(Depth));
-
-  Log.LogInfo('Resolution: ' + Inttostr(Resolution));
-  Log.LogInfo('Language: ' + Inttostr(Language));
-
-  Log.LogInfo('sResolution: ' + sResolution);
-  Log.LogInfo('sLanguage: ' + sLanguage);
-
-  Log.LogInfo('ConfigFile: ' + ConfigFile);
-  Log.LogInfo('SongPath: ' + SongPath);
-  Log.LogInfo('ScoreFile: ' + ScoreFile);
-}
-
-end;
-
-//-------------
-// GetLanguage - Get Language ID from saved String Information
-//-------------
-function TCMDParams.GetLanguage: integer;
-begin
-  Result := StrToIntDef(fLanguage, -1);
-end;
-
-//-------------
-// GetResolution - Get Resolution ID from saved String Information
-//-------------
-function TCMDParams.GetResolution: integer;
-begin
-  Result := StrToIntDef(fResolution, -1);
 end;
 
 end.

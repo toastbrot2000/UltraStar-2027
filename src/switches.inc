@@ -95,11 +95,6 @@
   {$DEFINE UseFFmpegVideo}
 {$ENDIF}
 
-// projectM config
-{$IF Defined(HaveProjectM)}
-  {$DEFINE UseProjectM}
-{$IFEND}
-
 // specify some useful defines
 
 {$IF Defined(UseFFmpegVideo) or Defined(UseFFmpegDecoder)}

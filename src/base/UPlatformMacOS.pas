@@ -97,7 +97,6 @@ type
        *}
       function  GetGameUserPath:   IPath; override;
       function GetModifiableAssetPaths: IInterfaceList; override;
-      function GetWebsitePaths: IInterfaceList; override;
       function GetBacktraceFunction: TBacktraceStrFunc; override;
   end;
 
@@ -204,15 +203,6 @@ begin
     Result.Add(GetApplicationSupportPath());
     Result.Add(Path(INSTALL_DATADIR));
   end;
-end;
-
-function TPlatformMacOS.GetWebsitePaths: IInterfaceList;
-begin
-  Result := TInterfaceList.Create;
-  if (IsLocal) then
-    Result.Add(Path(ExecutionDir.ToNative()))
-  else
-    Result.Add(GetApplicationSupportPath());
 end;
 
 function TPlatformMacOS.GetBacktraceFunction: TBacktraceStrFunc;

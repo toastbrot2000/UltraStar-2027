@@ -25,11 +25,6 @@ JEDI-SDL v1.0 Final RC 2 (http://jedi-sdl.pascalgamedevelopment.com/)
 - some Mac OS X patches from freepascal trunk
 - some additional patched (see *.patch)
 
-midi:
-taken from http://www.torry.net/authorsmore.php?id=1615 (TMidiPlayer)
-- FPC (Win32) compatibility fixes
-- Win32 only. Maybe use some timidity stuff under linux.
-
 libpng:
 autocreated H2Pas file taken from freepascal trunk
 - bug fixes (especially H2Pas related stuff like wrong file types)
@@ -39,10 +34,6 @@ autocreated H2Pas file taken from freepascal trunk
 portaudio:
 translation of the (patched) audacity C headers by hennymcc.
 See http://audacity.cvs.sourceforge.net/viewvc/audacity/lib-src/portaudio-v19/include/?sortdir=down
-
-projectM:
-translation of the original C++ headers and C-wrapper by hennymcc
-- license: GPL-2.0-or-later (USDX contributions); contains material translated from the projectM 4 C API headers, incl. doc comments (LGPL-2.1-or-later)
 
 sqlite:
 taken from http://www.itwriting.com/blog/a-simple-delphi-wrapper-for-sqlite-3
@@ -54,8 +45,3 @@ anyascii:
 Pascal port of anyascii 0.3.2 (https://github.com/anyascii/anyascii)
 - license: ISC, Copyright (c) 2020-2023 Hunter WB (full text in anyascii.pas)
 - anyascii_c_to_pas.c (converter for the data tables): CC0-1.0
-
-Lua:
-ULua.pas, Pascal wrapper for the Lua C API by Geo Massar (2006), adapted up to Lua 5.5
-- license: "Distributed as free/open source", no license named
-- Lua itself is MIT-licensed

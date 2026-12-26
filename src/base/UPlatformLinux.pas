@@ -53,7 +53,6 @@ type
       function GetGameSharedPath : IPath; override;
       function GetGameUserPath   : IPath; override;
       function GetModifiableAssetPaths: IInterfaceList; override;
-      function GetWebsitePaths: IInterfaceList; override;
   end;
 
 implementation
@@ -176,15 +175,6 @@ begin
     Result.Add(GetHomeDir().Append('.ultrastardx'));
     Result.Add(Path(INSTALL_DATADIR));
   end;
-end;
-
-function TPlatformLinux.GetWebsitePaths: IInterfaceList;
-begin
-  Result := TInterfaceList.Create;
-  if UseLocalDirs then
-    Result.Add(GetExecutionDir())
-  else
-    Result.Add(GetHomeDir().Append('.ultrastardx'));
 end;
 
 end.

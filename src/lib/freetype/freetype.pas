@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see CHANGES.md
 (***************************************************************************)
 (*                                                                         *)
 (*  freetype.h                                                             *)
@@ -1870,6 +1871,30 @@ const
             pixel_width ,
             pixel_height : FT_UInt ) : FT_Error;
     cdecl; external ft_lib name 'FT_Set_Pixel_Sizes';
+
+  (* Variable fonts *)
+type
+  PFT_Var_Axis = ^FT_Var_Axis;
+  FT_Var_Axis = record
+    name: PAnsiChar;
+    minimum, def, maximum: FT_Fixed;
+    tag: FT_ULong;
+    strid: FT_UInt;
+  end;
+
+  PFT_MM_Var = ^FT_MM_Var;
+  FT_MM_Var = record
+    num_axis, num_designs, num_namedstyles: FT_UInt;
+    axis: PFT_Var_Axis;
+    namedstyle: pointer;
+  end;
+
+  function FT_Get_MM_Var(face: FT_Face; out master: PFT_MM_Var): FT_Error;
+    cdecl; external ft_lib name 'FT_Get_MM_Var';
+  function FT_Done_MM_Var(alibrary: FT_Library; master: PFT_MM_Var): FT_Error;
+    cdecl; external ft_lib name 'FT_Done_MM_Var';
+  function FT_Set_Var_Design_Coordinates(face: FT_Face; num_coords: FT_UInt; coords: pointer): FT_Error;
+    cdecl; external ft_lib name 'FT_Set_Var_Design_Coordinates';
 
 const
   FT_ANGLE_PI  = 180 shl 16;

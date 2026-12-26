@@ -1,0 +1,420 @@
+<!DOCTYPE html>
+<!-- Part of an unofficial fork of UltraStar Deluxe, written in December 2026 by Claude (Anthropic's AI)
+     under the direction of the fork's owner, see docs/CHANGES.md. GPL-2.0-or-later, WITHOUT ANY WARRANTY, see LICENSE. -->
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>UltraStar 2027</title>
+<link rel="icon" href="data:,">
+<style>
+@font-face{font-family:Archivo;src:url(/font);font-weight:100 900;font-stretch:62% 125%}
+*{box-sizing:border-box;margin:0}
+:root{--focus:#8eb4ff;--ground:#0c0c0e;--raised:#1a1a1e;--line:#34343b;--quiet:#b9b9c2;--ease:cubic-bezier(.16,1,.3,1)}
+html,body{height:100%}
+body{background:var(--ground);color:#fff;font:500 17px/1.35 Archivo,system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 420px;overflow:hidden}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+button:disabled{cursor:default;opacity:.45}
+:focus-visible{outline:3px solid var(--focus);outline-offset:3px}
+.person:focus-visible{border-radius:14px}
+[hidden]{display:none!important}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.btn{min-height:48px;padding:0 20px;border-radius:14px;background:#2c2c33;font-weight:650;display:inline-flex;align-items:center;justify-content:center;gap:10px;white-space:nowrap;transition:background .16s}
+.btn:not(:disabled):hover{background:#3b3b44}
+.btn.go{background:#fff;color:#000}.btn.go:not(:disabled):hover{background:var(--focus)}
+.btn.sure{background:#ffb4a8;color:#400}
+.icon{width:44px;height:44px;border-radius:12px;display:grid;place-items:center;flex:none;color:var(--quiet)}
+.icon:not(:disabled):hover{background:#34343c;color:#fff}
+.icon svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+
+/* library */
+main{display:flex;flex-direction:column;min-width:0;height:100vh}
+header{padding:26px 32px 18px;display:grid;gap:18px}
+.find{display:flex;gap:12px}
+.find input{flex:1;min-width:0;height:60px;border-radius:16px;border:2px solid var(--line);background:var(--raised);padding:0 20px;font-size:24px;font-weight:600}
+.find input::placeholder{color:var(--quiet);opacity:1}
+.find input:focus{outline:0;border-color:var(--focus)}
+.find .btn{height:60px}
+.chips{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.chips button{height:44px;padding:0 18px;border-radius:22px;background:var(--raised);font-weight:600}
+.chips button:hover{background:#2c2c33}
+.chips [aria-pressed=true]{background:#fff;color:#000}
+.groups{max-height:156px;overflow-y:auto;scrollbar-width:none}
+.groups button{background:none;border:2px solid var(--line);color:#fff}
+.groups i{font-style:normal;color:var(--quiet);margin-left:9px;font-size:15px}.groups [aria-pressed=true] i{color:#444}
+.chips span{margin-left:auto;color:var(--quiet);font-variant-numeric:tabular-nums}
+.scroll{flex:1;overflow-y:auto;padding:6px 32px 40px;scrollbar-color:#4a4a52 transparent}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(168px,1fr));gap:26px 20px}
+.song{display:block;min-width:0;width:100%}
+.art{position:relative;aspect-ratio:1;border-radius:14px;background:#26262c;overflow:hidden;display:grid;place-items:center;font-size:54px;font-weight:800;color:#8a8a94}
+.art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.song .art{transition:box-shadow .16s}
+.song:hover .art{box-shadow:0 0 0 4px var(--ground),0 0 0 8px var(--focus)}
+.song b{display:block;margin-top:12px;font-weight:700}
+.song small{display:block;font-size:15px;color:var(--quiet)}
+.flag{position:absolute;left:8px;bottom:8px;background:rgba(0,0,0,.82);color:#fff;border-radius:8px;padding:3px 9px;font-size:14px;font-weight:650}
+.empty{padding:40px 0;font-size:20px;color:var(--quiet);max-width:34em}
+.empty .btn{margin-top:18px;color:#fff}
+
+h2{font-size:24px;font-weight:780;letter-spacing:-.01em}
+
+/* what plays and what comes */
+aside{background:var(--raised);height:100vh;display:flex;flex-direction:column;min-width:0}
+#now{padding:26px 26px 24px;border-bottom:1px solid var(--line);display:grid;gap:16px}
+#now h2{font-size:28px;line-height:1.15;overflow-wrap:anywhere}
+#now p{color:var(--quiet)}
+.keys{display:flex;flex-wrap:wrap;gap:10px}.keys .btn{flex:1}
+.who{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center}
+.who>span{display:flex;align-items:center;gap:8px;font-weight:600}
+.face{width:30px;height:30px;border-radius:9px;display:inline-grid;place-items:center;overflow:hidden;font-size:15px;font-weight:800;flex:none;background:#474747;color:#fff}
+.face:not(:has(img)){letter-spacing:-.04em}
+.face img{width:100%;height:100%;object-fit:cover}
+.time{display:flex;align-items:center;gap:12px;font-variant-numeric:tabular-nums;font-size:15px}.time .bar{flex:1;margin:0}
+#queue{flex:1;overflow-y:auto;padding:20px 14px 30px 26px;scrollbar-color:#55555e transparent}
+#queue ol{list-style:none;padding:0;margin-top:12px}
+.row{display:grid;grid-template-columns:64px minmax(0,1fr) auto;gap:14px;align-items:center;padding:10px 0}
+.row .art{width:64px;border-radius:10px;font-size:26px}
+.row b{display:block;font-weight:700}
+.row .edit{display:flex;gap:5px;margin-top:5px;border-radius:9px;align-items:center;min-height:30px;max-width:100%;flex-wrap:wrap}
+.row .edit:hover .face{box-shadow:0 0 0 2px var(--focus)}
+.row .tools{display:flex}.row .icon{width:38px}
+.row.first{grid-template-columns:96px minmax(0,1fr) auto}.row.first .art{width:96px;border-radius:12px;font-size:36px}
+
+/* who sings */
+dialog{border:0;border-radius:28px;background:#1f1f24;color:#fff;padding:32px;width:min(860px,calc(100vw - 48px));max-height:calc(100vh - 48px);margin:auto;overflow-y:auto}
+dialog::backdrop{background:rgba(0,0,0,.72)}
+.head{display:flex;gap:18px;align-items:center;margin-bottom:24px}.head .art{width:84px;border-radius:12px;font-size:34px;flex:none}.head>div:last-child{min-width:0}
+.head p{color:var(--quiet);font-size:18px}
+.people{display:grid;grid-template-columns:repeat(auto-fill,minmax(112px,1fr));gap:20px 14px;margin:20px 0 26px}
+.person{text-align:center;min-width:0;position:relative;font-weight:650}
+.person .face{width:96px;height:96px;border-radius:22px;font-size:42px;margin:0 auto 8px;display:grid}
+.person:hover .face{box-shadow:0 0 0 3px #1f1f24,0 0 0 6px #77777f}
+.person[aria-pressed=true] .face{box-shadow:0 0 0 4px #1f1f24,0 0 0 9px var(--mic)}
+.person em{position:absolute;top:-12px;left:50%;transform:translateX(-50%);background:var(--mic);color:#000;font-style:normal;font-size:14px;font-weight:750;border-radius:9px;padding:3px 10px;white-space:nowrap}
+.person em i{font-style:normal;font-weight:600}
+.foot{display:flex;gap:12px;flex-wrap:wrap}.foot .btn:last-child{margin-left:auto}
+.note{color:var(--quiet);margin-bottom:20px}
+#toast{position:fixed;left:32px;bottom:28px;background:#fff;color:#000;border-radius:14px;padding:14px 22px;font-weight:650;max-width:min(560px,60vw);opacity:0;transform:translateY(16px);transition:opacity .2s,transform .26s var(--ease);pointer-events:none;z-index:5}
+#toast.on{opacity:1;transform:none}
+#gone{position:fixed;inset:0;background:var(--ground);display:grid;place-content:center;text-align:center;gap:10px;z-index:9;font-size:20px}#gone h2{font-size:40px}
+@media (max-width:1100px){body{grid-template-columns:minmax(0,1fr) 350px}header{padding:20px 20px 14px}.scroll{padding:6px 20px 30px}.grid{grid-template-columns:repeat(auto-fill,minmax(140px,1fr))}}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style></head>
+<body>
+<main>
+  <header>
+    <form class="find" id="find"><input id="words" type="search" autocomplete="off" spellcheck="false" maxlength="80"></form>
+    <div class="chips" id="chips"></div>
+    <div class="chips groups" id="groups" hidden></div>
+  </header>
+  <div class="scroll" id="scroll" tabindex="-1">
+    <section id="songs"><div class="grid" id="grid"></div><div class="empty" id="none" hidden></div></section>
+  </div>
+</main>
+<aside>
+  <section id="now" aria-live="polite"></section>
+  <section id="queue"></section>
+</aside>
+<dialog id="who"></dialog>
+<div id="toast" role="status"></div>
+<div id="gone" hidden><h2 data-t="gone"></h2><p data-t="goneInfo"></p></div>
+<script>
+'use strict'
+const TEXT = {
+  en: {findSong: 'Title or artist',
+    count: n => n === 1 ? '1 song' : n + ' songs', duet: 'Duet', nothing: 'No song in your library fits.', nothingHere: 'Nothing here fits.', everywhere: 'Search all songs',
+    noLibrary: 'The library is empty.',
+    playing: 'Singing now', paused: 'Paused', pause: 'Pause', resume: 'Continue', skip: 'Skip to vocals', stop: 'Stop', sure: 'Really stop?', results: 'Finished', next: 'Show what comes next',
+    start: 'Start', upNext: 'Up next', later: 'After that', empty: 'Nothing queued yet', emptyInfo: 'Click a song to choose who sings it. It waits here until somebody starts it.',
+    busy: 'The game is busy', busyInfo: 'Someone uses the menus on the big screen. You can already fill the queue.', party: 'Party mode is running', partyInfo: 'The queue waits until it is over.', idle: 'Ready', idleInfo: 'The big screen is free.',
+    who: 'Who sings?', guest: 'Guest', mic: 'Mic', add: 'Add to queue', first: 'Sing it next', save: 'Save', cancel: 'Cancel', swap: 'Swap parts', part: 'part',
+    noMic: 'The game found no microphone, so nobody gets points. Plug it in and start the game again.', mics: n => n === 1 ? 'One microphone is set up, so one can sing.' : `Up to ${n} can sing together.`,
+    up: 'Move up', down: 'Move down', remove: 'Remove', edit: 'Change singers', added: t => `${t} is in the queue`, removed: 'Removed from the queue',
+    gone: 'The game is closed', goneInfo: 'This page comes back as soon as it runs again.'},
+  de: {findSong: 'Titel oder Interpret',
+    count: n => n === 1 ? '1 Song' : n + ' Songs', duet: 'Duett', nothing: 'In der Bibliothek passt kein Song.', nothingHere: 'Hier passt kein Song.', everywhere: 'In allen Liedern suchen',
+    noLibrary: 'Die Bibliothek ist leer.',
+    playing: 'Läuft gerade', paused: 'Pausiert', pause: 'Pause', resume: 'Weiter', skip: 'Zum Gesang', stop: 'Beenden', sure: 'Wirklich beenden?', results: 'Fertig', next: 'Zeigen, was als Nächstes kommt',
+    start: 'Starten', upNext: 'Als Nächstes', later: 'Danach', empty: 'Die Warteschlange ist leer', emptyInfo: 'Klick auf einen Song und wähle, wer singt. Er wartet hier, bis ihn jemand startet.',
+    busy: 'Das Spiel ist beschäftigt', busyInfo: 'Jemand ist auf dem großen Bildschirm in den Menüs. Ihr könnt trotzdem schon Songs einreihen.', party: 'Der Partymodus läuft', partyInfo: 'Die Warteschlange wartet, bis er vorbei ist.', idle: 'Bereit', idleInfo: 'Der große Bildschirm ist frei.',
+    who: 'Wer singt?', guest: 'Gast', mic: 'Mikro', add: 'Einreihen', first: 'Als Nächstes singen', save: 'Speichern', cancel: 'Abbrechen', swap: 'Parts tauschen', part: 'Part',
+    noMic: 'Das Spiel hat kein Mikrofon gefunden, deshalb gibt es keine Punkte. Steckt es an und startet das Spiel neu.', mics: n => n === 1 ? 'Ein Mikrofon ist eingerichtet, also kann eine Person singen.' : `Bis zu ${n} können zusammen singen.`,
+    up: 'Nach oben', down: 'Nach unten', remove: 'Entfernen', edit: 'Wer singt, ändern', added: t => `${t} ist eingereiht`, removed: 'Aus der Warteschlange entfernt',
+    gone: 'Das Spiel ist zu', goneInfo: 'Diese Seite kommt zurück, sobald es wieder läuft.'},
+}
+const ICON = {up: 'M12 19V5M5 12l7-7 7 7', down: 'M12 5v14M5 12l7 7 7-7', remove: 'M6 6l12 12M18 6L6 18'}
+const MIC = ['#4d9dff', '#ff9a3d', '#7be07b', '#f27bd0', '#ffe066', '#b79bff']
+const $ = id => document.getElementById(id)
+let T = TEXT.en, S = null, songs = [], byId = new Map, version = -1, views = [], view = 0, group = 0, shown = 0, list = [], messageId = -1, lost = 0, stopArmed = 0
+
+// everything from outside goes in as text, never as HTML
+function el(tag, props, ...kids) {
+  const e = document.createElement(tag)
+  for (const [k, v] of Object.entries(props || {})) {
+    if (k === 'class') e.className = v
+    else if (k.startsWith('on')) e[k] = v
+    else if (k === 'style') for (const [a, b] of Object.entries(v)) e.style.setProperty(a, b)
+    else if (k.startsWith('aria-')) e.setAttribute(k, v)
+    else if (v === true) e.setAttribute(k, '')
+    else if (v !== false && v != null) e.setAttribute(k, v)
+  }
+  e.append(...kids.flat().filter(x => x != null && x !== false))
+  return e
+}
+function icon(name, label, onclick, disabled) {
+  const b = el('button', {class: 'icon', title: label, 'aria-label': label, onclick, disabled})
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), p = document.createElementNS('http://www.w3.org/2000/svg', 'path')
+  s.setAttribute('viewBox', '0 0 24 24'); p.setAttribute('d', ICON[name]); s.append(p); b.append(s)
+  return b
+}
+const fold = s => s.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/ß/g, 'ss').toLowerCase()
+const clock = s => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0')
+function art(s, ...more) {
+  const box = el('div', {class: 'art'}, s ? [...s.t][0] : '?')
+  if (s && s.c) {
+    const img = el('img', {src: `/cover/${s.id}?${version}`, alt: '', loading: 'lazy', decoding: 'async'})
+    img.onerror = () => img.remove()
+    box.append(img)
+  }
+  box.append(...more.filter(Boolean))
+  return box
+}
+function face(id) {
+  const p = S.people.find(x => x.id === id)
+  if (!p) return el('span', {class: 'face', title: T.guest}, [...T.guest][0])
+  const f = el('span', {class: 'face', title: p.name, style: {background: p.color, color: p.ink}}, p.pic ? el('img', {src: `/face/${id}?${encodeURIComponent(p.pic)}`, alt: ''}) : p.face)
+  return f
+}
+const nameOf = id => (S.people.find(x => x.id === id) || {name: T.guest}).name
+
+// ---------------------------------------------------------------- link to the game
+async function send(cmd, more) {
+  try {
+    const r = await fetch('/do', {method: 'POST', headers: {'X-UltraStar': '1'}, body: JSON.stringify({cmd, ...more})})
+    take(await r.json())
+  } catch { /* the next look notices */ }
+}
+let asking = false
+async function look() {
+  if (asking) return
+  asking = true
+  try {
+    const r = await fetch('/state', {signal: AbortSignal.timeout(5000)})
+    if (!r.ok) throw 0
+    lost = 0
+    $('gone').hidden = true
+    take(await r.json())
+  } catch {
+    // loading songs can keep the game busy for a while
+    if (++lost >= 4) {
+      $('gone').hidden = false
+      if (location.search === '?window') window.close()
+    }
+  }
+  asking = false
+}
+let last = {}
+// draws a part only when it has changed, so that focus and clicks are not lost
+function part(name, data, draw) {
+  const now = JSON.stringify(data)
+  if (last[name] === now) return
+  last[name] = now
+  draw()
+}
+async function take(state) {
+  if (!state.screen) return
+  S = state
+  const lang = S.lang === 'German' ? 'de' : 'en'
+  if (document.documentElement.lang !== lang || !last.lang) {
+    last = {lang}
+    document.documentElement.lang = lang
+    T = TEXT[lang]
+    document.querySelectorAll('[data-t]').forEach(e => e.textContent = T[e.dataset.t])
+    drawSearch()
+  }
+  document.documentElement.style.setProperty('--focus', S.focus)
+  if (messageId >= 0 && S.messageId !== messageId && S.message) toast(S.message)
+  messageId = S.messageId
+  if (S.version !== version) {
+    version = S.version
+    const data = await (await fetch('/songs')).json(), old = views[view] && views[view].groups[group]
+    songs = data.songs
+    views = data.views
+    // a new playlist must not change what somebody is looking at
+    group = Math.max(0, views[view].groups.findIndex(g => old && g.name === old.name))
+    for (const s of songs) s.key = fold(s.a + ' ' + s.t + ' ' + s.a + ' ' + (s.y || '') + ' ' + s.k)
+    songs.sort((a, b) => a.a.localeCompare(b.a, lang) || a.t.localeCompare(b.t, lang))
+    byId = new Map(songs.map(s => [s.id, s]))
+    drawChips()
+    fill(true)
+    last.queue = null
+  }
+  if (S.screen !== 'idle') heard = -1
+  const {pos, ...now} = S.now || {}
+  part('now', [S.screen, S.upnext, now, S.people, stopArmed > 0], drawNow)
+  drawTime()
+  part('queue', [S.queue, S.screen === 'idle' || S.screen === 'results', S.people], drawQueue)
+}
+
+// ---------------------------------------------------------------- library
+function drawSearch() {
+  $('words').placeholder = T.findSong
+  $('words').setAttribute('aria-label', $('words').placeholder)
+  drawChips()
+  fill()
+}
+function drawChips() {
+  const c = $('chips')
+  const groups = views[view] ? views[view].groups : []
+  $('groups').hidden = !groups.length
+  $('groups').replaceChildren(...groups.map((g, i) => el('button', {'aria-pressed': group === i, onclick: () => { group = i; drawChips(); fill() }}, g.name, el('i', {}, g.songs.length))))
+  c.replaceChildren(...views.map((v, i) => el('button', {'aria-pressed': view === i, onclick: () => { view = i; group = 0; drawChips(); fill() }}, v.name)), el('span', {id: 'count'}, T.count(list.length)))
+}
+function fill(stay) {
+  const words = fold($('words').value).split(/\s+/).filter(Boolean)
+  // the order of the views is fixed in TView: all, playlists, genres, decades, languages, most sung, never sung, duets
+  const v = views[view], g = v && v.groups[group]
+  list = g ? g.songs.map(i => byId.get(i)).filter(Boolean) : view === 1 ? [] : songs.filter(s => view === 5 ? s.n : view === 6 ? !s.n : view === 7 ? s.d : true)
+  if (view === 5) list.sort((a, b) => b.n - a.n)
+  list = list.filter(s => words.every(w => s.key.includes(w)))
+  const keep = stay ? Math.max(shown, 120) : 120, top = $('scroll').scrollTop
+  shown = 0
+  $('grid').replaceChildren()
+  more(keep)
+  $('scroll').scrollTop = stay ? top : 0
+  if ($('count')) $('count').textContent = T.count(list.length)
+  $('none').hidden = list.length > 0
+  if (!list.length)
+    $('none').replaceChildren(!songs.length ? T.noLibrary : view ? T.nothingHere : T.nothing, view && words.length ? el('div', {}, el('button', {class: 'btn', onclick: () => { view = group = 0; drawChips(); fill() }}, T.everywhere)) : '')
+}
+function more(n) {
+  const part = list.slice(shown, shown + n)
+  shown += part.length
+  $('grid').append(...part.map(s => el('button', {class: 'song', onclick: () => choose(s), onmouseenter: () => hear(s.id), onmouseleave: () => hear(-1)}, art(s, s.d && el('span', {class: 'flag'}, T.duet)), el('b', {class: 'cut', title: s.t}, s.t), el('small', {class: 'cut', title: s.a}, s.a))))
+}
+// the big screen plays the song below the mouse while nobody sings
+let heard = -1, hearing
+function hear(id) {
+  if ($('who').open) return
+  clearTimeout(hearing)
+  hearing = setTimeout(() => { if (heard !== id) send('hover', {song: heard = id}) }, id < 0 ? 250 : 450)
+}
+document.documentElement.addEventListener('mouseleave', () => hear(-1))
+$('scroll').onscroll = e => { const b = e.target; if (shown < list.length && b.scrollTop + b.clientHeight > b.scrollHeight - 900) more(80) }
+$('words').oninput = () => fill()
+$('find').onsubmit = e => { e.preventDefault(); if (list.length === 1) choose(list[0]) }
+// typing anywhere searches
+document.onkeydown = e => {
+  if (e.key.length === 1 && e.key !== ' ' && !e.ctrlKey && !e.altKey && !e.metaKey && !$('who').open && document.activeElement !== $('words')) $('words').focus()
+  else if (e.key === 'Escape' && document.activeElement === $('words') && $('words').value) { $('words').value = ''; fill(); e.preventDefault() }
+}
+
+// ---------------------------------------------------------------- who sings
+function choose(s, q) {
+  const d = $('who')
+  let who = q ? q.who.slice() : [], swap = q ? q.swap : false
+  const max = Math.max(1, S.mics)
+  const toggle = id => {
+    const i = id ? who.indexOf(id) : -1
+    if (i >= 0) who.splice(i, 1)
+    else if (who.length < max) who.push(id)
+    else if (max === 1) who = [id]
+    draw()
+  }
+  const tag = i => el('em', {style: {'--mic': MIC[i]}}, `${T.mic} ${i + 1}`, s.d ? el('i', {}, `, ${T.part} ${(i % 2 ^ swap) + 1}`) : '')
+  const person = (id, name, f, i) => el('button', {class: 'person', 'data-id': id, 'aria-pressed': i >= 0, style: {'--mic': MIC[Math.max(0, i)]}, onclick: () => toggle(id)}, i >= 0 ? tag(i) : null, f, el('div', {class: 'cut'}, name))
+  function draw() {
+    const was = d.contains(document.activeElement) ? document.activeElement.dataset.id : null
+    const guests = who.flatMap((id, i) => id ? [] : [i])
+    const done = first => { send(q ? 'singers' : 'add', {q: q && q.q, song: s.id, who, swap, first}); d.close(); if (!q) toast(T.added(s.t)) }
+    d.replaceChildren(
+      el('div', {class: 'head'}, art(s), el('div', {}, el('h2', {class: 'cut'}, s.t), el('p', {class: 'cut'}, s.a))),
+      el('h2', {}, T.who),
+      el('div', {class: 'people'}, S.people.map(p => person(p.id, p.name, face(p.id), who.indexOf(p.id))),
+        // several guests can sing together
+        guests.map(i => el('button', {class: 'person', 'aria-pressed': true, style: {'--mic': MIC[i]}, onclick: () => { who.splice(i, 1); draw() }}, tag(i), face(0), el('div', {}, T.guest))),
+        who.length < max || max === 1 && !guests.length ? person(0, T.guest, face(0), -1) : null),
+      el('p', {class: 'note'}, S.mics ? T.mics(max) : T.noMic),
+      el('div', {class: 'foot'},
+        el('button', {class: 'btn go', disabled: !who.length || who.length === 5, onclick: () => done(false)}, q ? T.save : T.add),
+        !q && S.queue.length ? el('button', {class: 'btn', disabled: !who.length || who.length === 5, onclick: () => done(true)}, T.first) : null,
+        s.d && who.length > 1 ? el('button', {class: 'btn', onclick: () => { swap = !swap; draw() }}, T.swap) : null,
+        el('button', {class: 'btn', onclick: () => d.close()}, T.cancel)))
+    const again = was != null && [...d.querySelectorAll('.person')].find(b => b.dataset.id === was)
+    if (again) again.focus()
+  }
+  draw()
+  // hear it while choosing
+  if (!q) { clearTimeout(hearing); if (heard !== s.id) send('hover', {song: heard = s.id}) }
+  d.showModal()
+  const p = d.querySelector('.person')
+  if (p) p.focus({focusVisible: false})
+}
+$('who').onclose = () => hear(-1)
+$('who').onclick = e => { if (e.target === $('who')) { const r = $('who').getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('who').close() } }
+
+// ---------------------------------------------------------------- now and next
+function singers(now) {
+  return el('div', {class: 'who'}, now.who.map(w => el('span', {}, face(w.id), w.name, w.score != null ? ' ' + w.score.toLocaleString(document.documentElement.lang) : '')))
+}
+function drawNow() {
+  const box = $('now'), n = S.now
+  if (S.screen === 'sing' && n) {
+    box.replaceChildren(
+      el('p', {}, n.paused ? T.paused : T.playing), el('div', {}, el('h2', {}, n.t), el('p', {}, n.a)), singers(n),
+      el('div', {class: 'time'}, el('span', {id: 'pos'}), el('div', {class: 'bar'}, el('i', {id: 'fill'})), el('span', {}, clock(n.len || 0))),
+      el('div', {class: 'keys'},
+        el('button', {class: 'btn go', onclick: () => send('pause', {on: !S.now.paused})}, n.paused ? T.resume : T.pause),
+        n.skip ? el('button', {class: 'btn', onclick: () => send('skip')}, T.skip) : null,
+        el('button', {class: stopArmed ? 'btn sure' : 'btn', onclick: stop}, stopArmed ? T.sure : T.stop)))
+    return
+  }
+  if (S.screen === 'results' && n) {
+    box.replaceChildren(el('p', {}, T.results), el('div', {}, el('h2', {}, n.t), el('p', {}, n.a)), singers(n), el('div', {class: 'keys'}, el('button', {class: 'btn', onclick: () => send('next')}, T.next)))
+    return
+  }
+  const kind = S.screen === 'party' ? 'party' : S.screen === 'busy' ? 'busy' : 'idle'
+  box.replaceChildren(el('h2', {}, T[kind]), el('p', {}, T[kind + 'Info']), ...(kind === 'idle' && !S.upnext ? [el('div', {class: 'keys'}, el('button', {class: 'btn', onclick: () => send('next')}, T.next))] : []))
+}
+// the first click only asks
+function stop() {
+  clearTimeout(stopArmed)
+  if (stopArmed) { stopArmed = 0; send('stop') }
+  else { stopArmed = setTimeout(() => { stopArmed = 0; drawNow(); drawTime() }, 3500); drawNow(); drawTime() }
+}
+function drawTime() {
+  if (!$('pos') || !S.now || S.now.pos == null) return
+  $('pos').textContent = clock(Math.min(S.now.pos, S.now.len))
+  $('fill').style.width = (S.now.len ? Math.min(100, 100 * S.now.pos / S.now.len) : 0) + '%'
+}
+function drawQueue() {
+  const free = S.screen === 'idle' || S.screen === 'results', box = $('queue'), top = box.scrollTop
+  if (!S.queue.length) {
+    box.replaceChildren(el('h2', {}, T.empty), el('p', {class: 'empty', style: {padding: '12px 12px 0 0', 'font-size': '17px'}}, T.emptyInfo))
+    return
+  }
+  const row = (q, i) => {
+    const s = byId.get(q.song) || {t: '?', a: '', id: -1}
+    return el('li', {class: i ? 'row' : 'row first'}, art(s),
+      el('div', {style: {'min-width': 0}}, el('b', {class: 'cut', title: s.t}, s.t), el('small', {class: 'cut', style: {display: 'block', color: 'var(--quiet)'}}, s.a),
+        el('button', {class: 'edit', title: T.edit, 'aria-label': `${T.edit}: ${q.who.map(nameOf).join(', ')}`, onclick: () => choose(s, q)}, q.who.map(face))),
+      el('div', {class: 'tools'},
+        i ? icon('up', T.up, () => send('move', {q: q.q, to: i - 1})) : null,
+        S.queue.length > 1 && !i ? icon('down', T.down, () => send('move', {q: q.q, to: 1})) : null,
+        icon('remove', T.remove, () => { send('remove', {q: q.q}); toast(T.removed) })))
+  }
+  box.replaceChildren(el('h2', {}, T.upNext), el('ol', {}, row(S.queue[0], 0)),
+    el('div', {class: 'keys', style: {margin: '6px 12px 26px 0'}}, el('button', {class: 'btn go', disabled: !free, onclick: () => send('start', {q: S.queue[0].q})}, T.start)),
+    ...(S.queue.length > 1 ? [el('h2', {}, T.later), el('ol', {}, S.queue.slice(1).map((q, i) => row(q, i + 1)))] : []))
+  box.scrollTop = top
+}
+
+let toastEnd
+function toast(text) {
+  $('toast').textContent = text
+  $('toast').classList.add('on')
+  clearTimeout(toastEnd)
+  toastEnd = setTimeout(() => $('toast').classList.remove('on'), 3000)
+}
+setInterval(look, 600)
+look()
+</script>
+</body></html>

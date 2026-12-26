@@ -1,0 +1,472 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0c0c0e">
+<title>UltraStar 2027</title>
+<!-- Part of an unofficial fork of UltraStar Deluxe, written in December 2026 by Claude (Anthropic's AI). GPL-2.0-or-later. -->
+<style>
+@font-face{font-family:Archivo;src:url(font);font-weight:100 900;font-stretch:62% 125%}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+:root{--focus:#8eb4ff;--ink:#0c0c0e;--ground:#0c0c0e;--raised:#1a1a1e;--line:#34343b;--quiet:#b9b9c2;--ease:cubic-bezier(.16,1,.3,1)}
+html,body{margin:0;height:100%}
+body{background:var(--ground);color:#fff;font:500 17px/1.35 Archivo,system-ui,sans-serif;display:flex;flex-direction:column;
+  padding:env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left)}
+button,input{font:inherit;color:inherit}
+button{background:none;border:0;padding:0;cursor:pointer}
+button:disabled{opacity:.4}
+:focus-visible{outline:3px solid var(--focus);outline-offset:2px}
+header{padding:18px 20px 10px}
+h1{font:900 30px/1.05 Archivo,system-ui,sans-serif;font-stretch:112%;margin:0}
+.now{margin-top:12px;background:var(--raised);border-radius:16px;padding:12px 14px;display:none}
+.now.on{display:block}
+.now .label{font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--quiet)}
+.now .title{font-weight:800;font-size:19px;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.now .artist{color:var(--quiet);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar{height:5px;border-radius:3px;background:var(--line);margin-top:10px;overflow:hidden}
+.bar i{display:block;height:100%;width:0;background:var(--focus);transition:width 1.4s linear}
+nav{display:flex;gap:6px;padding:6px 16px 12px}
+nav button{flex:1 1 auto;min-height:48px;padding:0 6px;border-radius:24px;background:var(--raised);font-weight:800;font-size:15px;white-space:nowrap;position:relative}
+nav button[aria-selected=true]{background:#fff;color:var(--ink)}
+nav .count{display:inline-block;min-width:20px;padding:0 5px;margin-left:4px;border-radius:11px;background:var(--focus);color:var(--ink);font-size:13px;line-height:22px}
+main{flex:1;overflow:auto;-webkit-overflow-scrolling:touch;padding:0 20px calc(24px + env(safe-area-inset-bottom))}
+.panel{display:none}.panel.on{display:block}
+.search{position:sticky;top:0;background:var(--ground);padding:2px 0 12px;z-index:2}
+input[type=search],input[type=text]{width:100%;min-height:52px;border-radius:14px;border:2px solid var(--line);background:var(--raised);padding:0 16px;font-size:18px;outline:none}
+input[type=search]:focus,input[type=text]:focus{border-color:var(--focus)}
+.name{margin-top:10px}
+.name label{display:block;font-size:14px;color:var(--quiet);margin:0 0 6px 2px}
+.row{display:flex;align-items:center;gap:12px;padding:10px 0;border-bottom:1px solid var(--line)}
+.cover{width:56px;height:56px;border-radius:10px;background:var(--raised);flex:none;overflow:hidden}
+.cover img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .25s}
+.cover img.ok{opacity:1}
+.text{flex:1;min-width:0}
+.text b{display:block;font-weight:800;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.text span{display:block;color:var(--quiet);font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.act{flex:none;display:flex;gap:6px}
+.row.stack{flex-wrap:wrap}.row.stack .act{flex-basis:100%;padding-left:68px}.row.stack .act .btn{flex:1;padding:0 8px;white-space:nowrap}
+.pill{display:inline-block;vertical-align:middle;margin-left:10px;padding:4px 10px;border-radius:12px;background:var(--focus);color:var(--ink);font-size:14px;font-weight:800;font-stretch:100%}
+.btn{min-width:48px;min-height:48px;padding:0 16px;border-radius:24px;background:#fff;color:var(--ink);font-weight:800;font-size:16px}
+.btn.quiet{background:var(--raised);color:#fff}
+.btn.focus{background:var(--focus);color:var(--ink)}
+.btn.done{background:var(--raised);color:var(--quiet)}
+.more{display:block;width:100%;margin:14px 0;min-height:52px;border-radius:14px;background:var(--raised);font-weight:800}
+h2{font:900 21px/1.1 Archivo,system-ui,sans-serif;margin:22px 0 4px}
+.empty{color:var(--quiet);padding:18px 0}
+.pad{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-top:16px}
+.pad button{min-height:76px;border-radius:18px;background:var(--raised);font-size:28px;font-weight:900}
+.pad .ok{background:#fff;color:var(--ink);font-size:20px}
+.big{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.big button{min-height:68px;border-radius:18px;background:var(--raised);font-weight:800;font-size:17px}
+.big .wide{grid-column:span 2}
+.big .main{background:var(--focus);color:var(--ink)}
+.toast{position:fixed;left:20px;right:20px;bottom:calc(20px + env(safe-area-inset-bottom));background:#fff;color:var(--ink);border-radius:16px;
+  padding:16px 18px;font-weight:800;transform:translateY(160%);transition:transform .35s var(--ease);z-index:9}
+.toast.on{transform:none}
+.gate{flex:1;display:flex;flex-direction:column;justify-content:center;padding:28px}
+.gate p{color:var(--quiet);font-size:19px}
+.votes{color:var(--focus)!important;font-weight:800}
+.who{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.who i{font-style:normal;font-size:13px;font-weight:800;padding:3px 9px;border-radius:11px;background:var(--raised);color:#fff}
+.shade{position:fixed;inset:0;background:rgba(0,0,0,.6);z-index:8;display:flex;align-items:flex-end}
+.sheet{width:100%;max-height:88%;overflow:auto;background:var(--ground);border-radius:22px 22px 0 0;padding:20px 20px calc(20px + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.sheet h2{margin:0 0 4px}
+.sheet .song{color:var(--quiet);margin-bottom:6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sheet .note{color:var(--quiet);margin:0 0 6px;font-size:16px}
+.pnote{color:var(--quiet);margin:4px 2px 12px;font-size:16px}
+.mic{font-size:14px;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:var(--quiet);margin:16px 0 8px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{min-height:44px;padding:0 14px;border-radius:22px;background:var(--raised);font-weight:800;display:flex;align-items:center;gap:8px}
+.chip b{width:12px;height:12px;border-radius:6px;flex:none}
+.chip[aria-pressed=true]{background:#fff;color:var(--ink)}
+.sheet .big{margin-top:20px}
+.hidden{display:none!important}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <h1 id="head">UltraStar 2027</h1>
+  <div class="now" id="now" aria-live="polite">
+    <div class="label" id="nowLabel"></div>
+    <div class="title" id="nowTitle"></div>
+    <div class="artist" id="nowArtist"></div>
+    <div class="bar"><i id="nowBar"></i></div>
+  </div>
+</header>
+<div class="gate hidden" id="gate"><p id="gateText"></p><button class="more" id="retry"></button></div>
+<nav id="tabs" role="tablist">
+  <button role="tab" id="tSongs" aria-selected="true" data-p="pSongs"></button>
+  <button role="tab" id="tWishes" aria-selected="false" data-p="pWishes"></button>
+  <button role="tab" id="tQueue" aria-selected="false" data-p="pQueue"></button>
+  <button role="tab" id="tControl" aria-selected="false" data-p="pControl" class="hidden"></button>
+</nav>
+<main id="main">
+  <section class="panel on" id="pSongs" role="tabpanel">
+    <div class="search"><input type="search" id="q" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="search"></div>
+    <div id="songs"></div>
+    <button class="more hidden" id="moreSongs"></button>
+  </section>
+  <section class="panel" id="pWishes" role="tabpanel">
+    <div class="name" id="nameBox"><label for="name" id="nameLabel"></label><input type="text" id="name" maxlength="24" autocomplete="nickname"></div>
+    <h2 id="hWishes"></h2>
+    <div id="wishes"></div>
+  </section>
+  <section class="panel" id="pQueue" role="tabpanel">
+    <h2 id="hQueue"></h2>
+    <div id="queue"></div>
+  </section>
+  <section class="panel" id="pControl" role="tabpanel">
+    <p class="pnote hidden" id="cParty"></p>
+    <div class="big">
+      <button class="wide main" id="cStart"></button>
+      <button id="cPause"></button>
+      <button id="cSkip"></button>
+      <button class="wide" id="cStop"></button>
+    </div>
+    <div class="pad">
+      <span></span><button data-k="up" aria-label="up">&#8593;</button><span></span>
+      <button data-k="left" aria-label="left">&#8592;</button><button class="ok" data-k="enter" id="kOk"></button><button data-k="right" aria-label="right">&#8594;</button>
+      <button data-k="back" id="kBack" style="font-size:17px"></button><button data-k="down" aria-label="down">&#8595;</button><span></span>
+    </div>
+  </section>
+</main>
+<div class="toast" id="toast" role="status"></div>
+<div class="shade hidden" id="shade"><div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sTitle">
+  <h2 id="sTitle"></h2><div class="song" id="sSong"></div><p class="note hidden" id="sNoMic"></p><div id="sMics"></div>
+  <div class="big"><button id="sCancel"></button><button class="main" id="sGo"></button></div>
+</div></div>
+<script>
+'use strict';
+const T = {
+  de: {songs:'Lieder', wishes:'Wünsche', list:'Liste', control:'Steuern', also:'Ich auch', mine:'Dabei', times:'%s× gewünscht',
+    whoSings:'Wer singt?', noMic:'Kein Mikro angeschlossen. Ohne Mikro singt eine Person, ohne Punkte.', mic:'Mikro %s', guest:'Gast', go:'Los', cancel:'Abbrechen', singers:'Sänger', toList:'In die Liste', search:'Titel oder Interpret', wish:'Wünschen', wished:'Gewünscht',
+    add:'Liste', now:'Jetzt', more:'Mehr zeigen', name:'Dein Name, steht beim Wunsch (freiwillig)', wishList:'Wunschliste',
+    queue:'Als Nächstes', noWishes:'Noch keine Wünsche. Such dir ein Lied aus!', noQueue:'Die Liste ist leer.', noSongs:'Nichts gefunden.',
+    byYou:'von dir', by:'von %s', accept:'Annehmen', play:'Sofort', reject:'Weg', top:'Nach oben', remove:'Raus',
+    start:'Nächstes Lied starten', pause:'Pause', resume:'Weiter', skip:'Intro überspringen', stop:'Lied beenden', ok:'OK', back:'Zurück',
+    stopSure:'Wirklich beenden? Nochmal tippen.', singing:'Gerade gesungen', paused:'Pause',
+    r:{ok:'Gewünscht! Der Gastgeber sieht es.', voted:'Dein Wunsch zählt mit, das Lied rückt nach oben.', dup:'Das hast du schon gewünscht.', queued:'Das steht schon in der Liste.',
+      many:'Du hast schon 5 Wünsche offen.', slow:'Kurz warten, dann nochmal.', full:'Die Wunschliste ist voll.', gone:'Das Lied gibt es nicht mehr.',
+      busy:'Das Spiel ist gerade beschäftigt.', denied:'Das darf nur der Gastgeber.', bad:'Das hat nicht geklappt.', wait:'Das Spiel antwortet gerade nicht.'},
+    added:'Ist in der Liste.', noKey:'Scanne den Code auf dem Fernseher, dann geht es los.',
+    expired:'Dieser Code gilt nicht mehr. Scanne den neuen Code auf dem Fernseher.', offline:'Keine Verbindung zum Spiel. Läuft es noch?', retry:'Nochmal versuchen',
+    host:'Gastgeber', party:'Gerade läuft eine Party, die Liste wartet so lange.', partyWish:'Gewünscht! Gerade läuft eine Party, dein Lied kommt danach dran.',
+    partyNote:'In der Party steuerst du mit den Pfeilen und OK. Ein Partylied beenden geht nur am Spiel.'},
+  en: {songs:'Songs', wishes:'Wishes', list:'Queue', control:'Control', also:'Me too', mine:'Joined', times:'wished %s×',
+    whoSings:'Who sings?', noMic:'No microphone plugged in. Without one, one person sings, without points.', mic:'Mic %s', guest:'Guest', go:'Go', cancel:'Cancel', singers:'Singers', toList:'Add to queue', search:'Title or artist', wish:'Wish', wished:'Wished',
+    add:'Queue', now:'Now', more:'Show more', name:'Your name, shown with the wish (optional)', wishList:'Wish list',
+    queue:'Up next', noWishes:'No wishes yet. Pick a song!', noQueue:'The queue is empty.', noSongs:'Nothing found.',
+    byYou:'by you', by:'by %s', accept:'Accept', play:'Now', reject:'Drop', top:'To top', remove:'Remove',
+    start:'Start next song', pause:'Pause', resume:'Resume', skip:'Skip intro', stop:'End song', ok:'OK', back:'Back',
+    stopSure:'Really end it? Tap again.', singing:'Singing now', paused:'Paused',
+    r:{ok:'Wished! The host can see it.', voted:'Your wish counts too, the song moves up.', dup:'You wished for that already.', queued:'That is in the queue already.',
+      many:'You have 5 open wishes already.', slow:'Wait a moment, then try again.', full:'The wish list is full.', gone:'That song is gone.',
+      busy:'The game is busy right now.', denied:'Only the host may do that.', bad:'That did not work.', wait:'The game does not answer right now.'},
+    added:'In the queue.', noKey:'Scan the code on the TV to start.',
+    expired:'This code is no longer valid. Scan the new code on the TV.', offline:'No connection to the game. Is it still running?', retry:'Try again',
+    host:'Host', party:'A party is running, the queue waits until it ends.', partyWish:'Wished! A party is running, your song comes after it.',
+    partyNote:'During the party you steer with the arrows and OK. Ending a party song only works at the game.'}
+};
+let L = T[(navigator.language || 'de').slice(0, 2) === 'de' ? 'de' : 'en'];
+const $ = id => document.getElementById(id);
+const store = (() => { try { return window.localStorage; } catch (e) { return null; } })();
+const get = k => { try { return store ? store.getItem(k) : null; } catch (e) { return null; } };
+const set = (k, v) => { try { if (store) store.setItem(k, v); } catch (e) {} };
+
+let key = '', role = 'guest', coverKey = '';
+function readKey() {
+  const m = /^#([gh])=([0-9a-f]{32})$/.exec(location.hash);
+  if (m) { key = m[2]; set('usdx-key', key); history.replaceState(null, '', location.pathname); }
+  else if (!key) key = /^[0-9a-f]{32}$/.test(get('usdx-key') || '') ? get('usdx-key') : '';
+}
+readKey();
+window.addEventListener('hashchange', () => { readKey(); version = -1; songSig = ''; listSig = ''; poll(); });
+let device = get('usdx-device');
+if (!/^[0-9a-f]{16,32}$/.test(device || '')) {
+  const b = new Uint8Array(12); crypto.getRandomValues(b);
+  device = Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); set('usdx-device', device);
+}
+
+let songSig = '', listSig = '', songs = [], byId = new Map(), version = -1, state = null, host = null, shown = 60, lastQuery = null, fails = 0, stopArmed = 0, timer = 0;
+// songs this phone wished for, so the buttons can say so
+const mine = new Set((get('usdx-mine') || '').split(',').filter(Boolean).map(Number));
+function remember(id) { mine.add(id); set('usdx-mine', Array.from(mine).slice(-80).join(',')); }
+
+function text() {
+  $('tSongs').textContent = L.songs; $('tControl').textContent = L.control;
+  $('q').placeholder = L.search; $('moreSongs').textContent = L.more; $('nameLabel').textContent = L.name;
+  $('hWishes').textContent = L.wishList; $('hQueue').textContent = L.queue; $('retry').textContent = L.retry; $('tQueue').textContent = L.list;
+  $('sTitle').textContent = L.whoSings; $('sNoMic').textContent = L.noMic; $('sCancel').textContent = L.cancel; $('sGo').textContent = L.go;
+  $('cStart').textContent = L.start; $('cSkip').textContent = L.skip; $('cStop').textContent = L.stop; $('cParty').textContent = L.partyNote;
+  $('kOk').textContent = L.ok; $('kBack').textContent = L.back;
+  wishTab();
+}
+function wishTab() {
+  const n = state ? state.wishes.length : 0;
+  $('tWishes').textContent = L.wishes;
+  if (n) { const c = document.createElement('span'); c.className = 'count'; c.textContent = n; $('tWishes').append(c); }
+}
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.classList.add('on');
+  clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600);
+}
+function gate(msg) {
+  $('gate').classList.toggle('hidden', !msg); $('gateText').textContent = msg || '';
+  for (const id of ['tabs', 'main']) $(id).classList.toggle('hidden', !!msg);
+}
+
+async function api(path, body) {
+  const r = await fetch('api/' + path, body ? {method: 'POST', headers: {'X-Key': key, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'}
+                                             : {headers: {'X-Key': key}, cache: 'no-store'});
+  if (r.status === 403) { const e = new Error('key'); e.key = true; throw e; }
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+async function act(body) {
+  for (let n = 0; n < 2; n++) {
+    try {
+      const r = await api('do', body);
+      return r.r || 'bad';
+    } catch (e) {
+      if (e.key) { gate(L.expired); return 'bad'; }
+      await new Promise(ok => setTimeout(ok, 900));
+    }
+  }
+  return 'wait';
+}
+
+function el(tag, cls, txt) { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; }
+const coverWait = []; let coverBusy = 0;
+const coverSeen = 'IntersectionObserver' in window ? new IntersectionObserver(es => {
+  for (const e of es) if (e.isIntersecting) { coverSeen.unobserve(e.target); coverWait.push(e.target); }
+  coverNext();
+}, {rootMargin: '300px'}) : null;
+function coverNext() {
+  while (coverBusy < 6 && coverWait.length) {
+    const i = coverWait.shift();
+    if (!i.isConnected) continue;
+    coverBusy++;
+    i.onload = () => { coverBusy--; i.classList.add('ok'); coverNext(); };
+    i.onerror = () => {
+      coverBusy--; i.classList.remove('ok'); i.removeAttribute('src');
+      const n = (i._tries || 0) + 1; i._tries = n;
+      if (n < 3) setTimeout(() => { coverWait.push(i); coverNext(); }, 1500 * n);
+      coverNext();
+    };
+    i.src = i.dataset.src;
+  }
+}
+function cover(s) {
+  const box = el('span', 'cover'), i = el('img'); i.alt = ''; i.decoding = 'async'; box.append(i);
+  if (s && s.c && coverKey) {
+    i.dataset.src = 'api/cover/' + s.id + '?k=' + coverKey;
+    if (coverSeen) coverSeen.observe(i); else { coverWait.push(i); setTimeout(coverNext); }
+  }
+  return box;
+}
+function songRow(s, buttons, stack) {
+  const r = el('div', stack ? 'row stack' : 'row'); r.append(cover(s));
+  const t = el('div', 'text'); t.append(el('b', null, s ? s.t : '?'), el('span', null, s ? s.a : ''));
+  r.append(t); const a = el('div', 'act'); for (const b of buttons) a.append(b); r.append(a); return r;
+}
+function button(label, cls, fn) { const b = el('button', 'btn ' + (cls || ''), label); b.type = 'button'; b.onclick = fn; return b; }
+
+const norm = s => (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+function renderSongs() {
+  const q = norm($('q').value.trim()), box = $('songs');
+  const words = q.split(/\s+/).filter(Boolean);
+  const hit = words.length ? songs.filter(s => words.every(w => s._k.includes(w))) : songs;
+  box.textContent = '';
+  const wished = new Set(state ? state.wishes.map(w => w.song) : []), queued = new Set(state ? state.queue.map(x => x.song) : []);
+  for (const s of hit.slice(0, shown)) {
+    const b = [];
+    if (role === 'host') {
+      b.push(button('+', 'quiet', () => pick(s, null, async who => { const r = await act({cmd: 'add', song: s.id, who}); toast(r === 'ok' ? L.added : L.r[r] || L.r.bad); poll(); })));
+      b.push(button('\u25B6', 'focus', () => pick(s, null, async who => { const r = await act({cmd: 'add', song: s.id, first: true, who}); if (r === 'ok') await act({cmd: 'start'}); toast(r === 'ok' ? L.added : L.r[r] || L.r.bad); poll(); })));
+      b[0].setAttribute('aria-label', L.add); b[1].setAttribute('aria-label', L.now);
+    } else if (queued.has(s.id)) b.push(button(L.wished, 'done', () => toast(L.r.queued)));
+    else if (wished.has(s.id) && mine.has(s.id)) b.push(button(L.mine, 'done', () => toast(L.r.dup)));
+    else b.push(button(wished.has(s.id) ? L.also : L.wish, '', ev => wish(s, ev.currentTarget)));
+    box.append(songRow(s, b));
+  }
+  if (!hit.length) box.append(el('div', 'empty', L.noSongs));
+  $('moreSongs').classList.toggle('hidden', hit.length <= shown);
+}
+async function wish(s, b) {
+  b.disabled = true;
+  const r = await act({cmd: 'wish', song: s.id, name: $('name').value.slice(0, 24), by: device});
+  if (r === 'ok' || r === 'voted' || r === 'dup') remember(s.id);
+  toast((r === 'ok' || r === 'voted') && state && state.screen === 'party' ? L.partyWish : L.r[r] || L.r.bad); songSig = ''; poll();
+}
+function nameOf(id) {
+  const p = host && host.players.find(x => x.id === id);
+  return p ? p.name : L.guest;
+}
+function renderWishes() {
+  const w = $('wishes'); w.textContent = '';
+  for (const x of state.wishes) {
+    const s = byId.get(x.song), b = [];
+    if (role === 'host') {
+      b.push(button(L.accept, 'quiet', () => pick(s, x, async who => { toast(L.r[await act({cmd: 'accept', id: x.id, who})] || L.r.bad); poll(); })));
+      b.push(button(L.play, 'focus', () => pick(s, x, async who => { toast(L.r[await act({cmd: 'play', id: x.id, who})] || L.r.bad); poll(); })));
+      b.push(button('\u2715', 'quiet', async () => { await act({cmd: 'reject', id: x.id}); poll(); }));
+      b[2].setAttribute('aria-label', L.reject);
+    } else if (mine.has(x.song)) b.push(button(L.mine, 'done', () => toast(L.r.dup)));
+    else b.push(button(L.also, '', ev => wish(s, ev.currentTarget)));
+    const r = songRow(s, b, role === 'host');
+    const t = r.querySelector('.text');
+    if (x.n > 1) t.append(el('span', 'votes', L.times.replace('%s', x.n)));
+    const names = (x.names || []).join(', ');
+    if (names) t.append(el('span', null, L.by.replace('%s', names)));
+    w.append(r);
+  }
+  if (!state.wishes.length) w.append(el('div', 'empty', L.noWishes));
+}
+function renderQueue() {
+  const q = $('queue'); q.textContent = '';
+  state.queue.forEach((x, i) => {
+    const b = [];
+    if (role === 'host') {
+      b.push(button(L.singers, 'quiet', () => pick(byId.get(x.song), null, async who => { await act({cmd: 'singers', q: x.q, who}); poll(); }, (host.who || {})[x.q])));
+      if (i > 0) b.push(button(L.top, 'quiet', async () => { await act({cmd: 'top', q: x.q}); poll(); }));
+      b.push(button(L.remove, 'quiet', async () => { await act({cmd: 'remove', q: x.q}); poll(); }));
+    }
+    const r = songRow(byId.get(x.song), b, role === 'host');
+    const who = role === 'host' && host && host.who ? host.who[x.q] : null;
+    if (who && who.length) {
+      const line = el('div', 'who');
+      for (const id of who) line.append(el('i', null, nameOf(id)));
+      r.querySelector('.text').append(line);
+    }
+    q.append(r);
+  });
+  if (!state.queue.length) q.append(el('div', 'empty', state.screen === 'party' ? L.party : L.noQueue));
+}
+
+// the host chooses who sings, one row for each microphone
+let pickDone = null, pickWho = [], pickMics = -1, pickSong = null;
+// as many as the game will use: without a microphone one person sings, there is no layout for five
+const slots = n => n <= 0 ? 1 : n === 5 ? 4 : Math.min(n, 6);
+function pick(s, wishOf, done, preset) {
+  if (!host) { done(undefined); return; }
+  const mics = slots(host.mics);
+  pickWho = [];
+  for (let m = 0; m < mics; m++) {
+    const p = preset && preset[m] != null ? preset[m] : (host.last[m] != null ? host.last[m] : 0);
+    pickWho.push(host.players.some(x => x.id === p) ? p : 0);
+  }
+  // a guest who gave a name and has a profile of that name sings first
+  if (wishOf && wishOf.names && wishOf.names.length && !preset) {
+    const p = host.players.find(x => x.name.toLowerCase() === wishOf.names[0].toLowerCase());
+    if (p) { pickWho = pickWho.filter(id => id !== p.id); pickWho.unshift(p.id); }
+  }
+  $('sSong').textContent = s ? s.a + ' \u2013 ' + s.t : '';
+  pickSong = s;
+  chips();
+  pickDone = done; $('shade').classList.remove('hidden'); $('shade').firstElementChild.scrollTop = 0; $('sGo').focus({preventScroll: true});
+}
+// a microphone plugged in or out while the choice is open: the rows follow, the choices stay
+function chips() {
+  const mics = slots(host.mics);
+  pickMics = host.mics;
+  while (pickWho.length < mics) pickWho.push(host.last[pickWho.length] != null && host.players.some(x => x.id === host.last[pickWho.length]) ? host.last[pickWho.length] : 0);
+  $('sNoMic').classList.toggle('hidden', !!host.mics);
+  const box = $('sMics'); box.textContent = '';
+  for (let m = 0; m < mics; m++) {
+    box.append(el('div', 'mic', L.mic.replace('%s', m + 1)));
+    const row = el('div', 'chips');
+    const all = [{id: 0, name: L.guest, color: ''}].concat(host.players.slice(0, 11));
+    for (const p of all) {
+      const c = el('button', 'chip'); c.type = 'button';
+      if (p.color) { const dot = el('b'); dot.style.background = p.color; c.append(dot); }
+      c.append(document.createTextNode(p.name));
+      c.setAttribute('aria-pressed', pickWho[m] === p.id);
+      c.onclick = () => { pickWho[m] = p.id; for (const o of row.children) o.setAttribute('aria-pressed', o === c); };
+      row.append(c);
+    }
+    box.append(row);
+  }
+}
+function pickClose() { $('shade').classList.add('hidden'); pickDone = null; }
+$('sCancel').onclick = pickClose;
+$('shade').onclick = e => { if (e.target === $('shade')) pickClose(); };
+$('sGo').onclick = () => { const d = pickDone, who = pickWho.slice(0, slots(host.mics)); pickClose(); if (d) d(who); };
+
+function renderNow() {
+  const n = state.now;
+  $('now').classList.toggle('on', !!n);
+  if (!n) return;
+  $('nowLabel').textContent = n.paused ? L.paused : L.singing;
+  $('nowTitle').textContent = n.t; $('nowArtist').textContent = n.a;
+  $('nowBar').style.width = (n.len ? Math.min(100, 100 * n.pos / n.len) : 0) + '%';
+}
+function renderControl() {
+  const n = state.now;
+  $('cPause').textContent = n && n.paused ? L.resume : L.pause;
+  for (const id of ['cPause', 'cSkip', 'cStop']) $(id).disabled = !n;
+  // a party song is not ended from a phone, the round would be lost
+  if (state.screen === 'party') $('cStop').disabled = true;
+  $('cParty').classList.toggle('hidden', state.screen !== 'party');
+  $('cStart').disabled = !state.queue.length || state.screen !== 'idle';
+}
+
+async function loadSongs() {
+  const d = await api('songs');
+  songs = d.songs.map(s => (s._k = norm(s.a + ' ' + s.t + ' ' + (s.k || '')), s));
+  songs.sort((a, b) => a.a.localeCompare(b.a, undefined, {sensitivity: 'base'}) || a.t.localeCompare(b.t, undefined, {sensitivity: 'base'}));
+  byId = new Map(songs.map(s => [s.id, s])); version = d.v;
+}
+async function poll() {
+  clearTimeout(timer);
+  if (!key) { gate(L.noKey); return; }
+  try {
+    const d = await api('state');
+    fails = 0; gate('');
+    if (d.role !== 'host' && pickDone) pickClose();
+    role = d.role; state = d.state; host = d.host || null; if (/^[0-9a-f]{32}$/.test(d.ck || '')) coverKey = d.ck;
+    if (state.lang && T[state.lang === 'German' ? 'de' : 'en'] !== L) { L = T[state.lang === 'German' ? 'de' : 'en']; document.documentElement.lang = state.lang === 'German' ? 'de' : 'en'; text(); }
+    $('tControl').classList.toggle('hidden', role !== 'host');
+    $('nameBox').classList.toggle('hidden', role === 'host');
+    $('head').textContent = 'UltraStar 2027';
+    if (role === 'host') $('head').append(el('span', 'pill', L.host));
+    if (state.v !== version) await loadSongs();
+    wishTab(); renderNow(); if (role === 'host') renderControl();
+    // the lists only change with the wishes and the queue, the pictures stay
+    const lists = version + '|' + role + '|' + JSON.stringify(state.wishes) + '|' + JSON.stringify(state.queue) + '|' + (host ? JSON.stringify(host.who) : '');
+    if (lists !== listSig) { listSig = lists; renderWishes(); renderQueue(); }
+    if (pickDone && host && host.mics !== pickMics) chips();
+    const sig = version + '|' + role + '|' + state.wishes.map(w => w.song).join(',') + '|' + state.queue.map(x => x.song).join(',');
+    if (sig !== songSig) { songSig = sig; renderSongs(); }
+    if (/^#[0-9a-f]{6}$/i.test(state.focus || '')) document.documentElement.style.setProperty('--focus', state.focus);
+  } catch (e) {
+    if (e.key) { gate(L.expired); return; }
+    if (++fails >= 4) gate(L.offline);
+  }
+  if (!document.hidden) timer = setTimeout(poll, 1500);
+}
+
+for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
+  for (const o of document.querySelectorAll('nav button')) { o.setAttribute('aria-selected', o === b); $(o.dataset.p).classList.toggle('on', o === b); }
+  $('main').scrollTop = 0;
+};
+$('q').oninput = () => { shown = 60; renderSongs(); };
+$('moreSongs').onclick = () => { shown += 60; renderSongs(); };
+$('name').value = get('usdx-name') || '';
+$('name').onchange = () => set('usdx-name', $('name').value.slice(0, 24));
+$('retry').onclick = () => { fails = 0; poll(); };
+$('cStart').onclick = async () => { const r = await act({cmd: 'start'}); if (r !== 'ok') toast(L.r[r] || L.r.bad); poll(); };
+$('cPause').onclick = async () => { await act({cmd: 'pause', on: !(state && state.now && state.now.paused)}); poll(); };
+$('cSkip').onclick = async () => { await act({cmd: 'skip'}); poll(); };
+$('cStop').onclick = async () => {
+  if (Date.now() - stopArmed > 3000) { stopArmed = Date.now(); toast(L.stopSure); return; }
+  stopArmed = 0; await act({cmd: 'stop'}); poll();
+};
+for (const b of document.querySelectorAll('.pad button')) b.onclick = () => act({cmd: 'key', key: b.dataset.k});
+document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+text(); poll();
+</script>
+</body>
+</html>

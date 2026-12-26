@@ -93,7 +93,7 @@ uses
   UTestScript;
 
 const
-  // the same as in tools/make-sync-sounds.py
+  // where the tones are in game/resources/sync/tones.wav, in seconds
   Tones: array[0..7] of double = (1.20, 1.93, 2.69, 3.41, 4.18, 4.90, 5.67, 6.41);
   TONE_LENGTH = 0.03;
   LISTEN_TIME = 7.3;

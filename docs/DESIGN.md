@@ -143,7 +143,7 @@ Symbol or keycap, then the action's name. Three sets: keyboard, PlayStation, Xbo
 250px with photo, avatar or initial. Profiles that share the first letter get the first one that tells them apart as well (Ka, Ke, Kü), everywhere, also on the web page; focused 110 % with a ring in the mic color and a "Mic 1" tag.
 
 ### Avatars
-12 animals, in the style of an animated film (`design/avatars/sheets`). `design/avatars/build.mjs` cuts them out of the sheets as transparent pictures, head and shoulders, and the portrait puts them on the player's color. Order of pictures for a profile: own photo, chosen avatar, initial.
+12 animals, in the style of an animated film (`game/avatars/set`): transparent pictures, head and shoulders, and the portrait puts them on the player's color. Order of pictures for a profile: own photo, chosen avatar, initial.
 
 **The One Owner Rule.** An avatar belongs to one profile at a time. Taken avatars stay visible in the picker, darkened and in the owner's color, with the owner's name below, and cannot be chosen. Changing the picture or hiding the profile frees the avatar.
 
@@ -209,7 +209,7 @@ One question per screen: who is here, then length and songs. A card announces ea
 One page with five groups: microphones, timing, sound, screen, game. The name is on the left, the value on the right, left and right change it at once, there is no save button. One sentence at the bottom explains the selected row. Every microphone shows its level live with a mark where singing starts to count, so nobody has to guess which device is which. A new row has to replace another one, or somebody has to miss it on an evening with guests.
 
 ### Menu sounds
-Three short sounds from one family (`tools/make-sounds.py`): forward, back, value changed. Moving the selection is silent. A sound starts at once, may overlap with the next one and is never cut off; holding a key repeats it at a calm pace.
+Three short sounds from one family (`game/sounds`): forward, back, value changed. Moving the selection is silent. A sound starts at once, may overlap with the next one and is never cut off; holding a key repeats it at a calm pace.
 
 ### High scores
 One list per song for all difficulties, most points first, one entry per player. Three small bars beside the score show the difficulty (one lit: easy, two: medium, three: hard), in the full list with the word.

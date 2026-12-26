@@ -15,23 +15,23 @@ Commit hashes refer to this repository or, for the SourceForge SVN era (2007–2
 
 ## Added by this fork
 
-Made by code that Claude wrote, no material of others, GPL-2.0-or-later like the rest of the fork:
+Calculated by small scripts that Claude wrote once for this purpose (removed afterwards), no material of others, GPL-2.0-or-later like the rest of the fork:
 
-| Files | Source |
+| Files | What it is |
 |---|---|
-| `resources/icons/star.png`, `resources/icons/ultrastardx-icon.png`, `../icons/ultrastardx-icon_*.png`, `../icons/ultrastardx.ico` | `tools/make-icon.py` |
-| `resources/sync/tones.wav`, `resources/sync/click.wav` | `tools/make-sync-sounds.py` |
-| `ui/left.png`, `ui/tint.png` | color fades, calculated |
+| `resources/icons/star.png`, `resources/icons/ultrastardx-icon.png`, `../icons/*`, `../debian/ultrastardx_32x32.xpm` | The app icon: a star on the two singers' colors |
+| `resources/sync/tones.wav`, `resources/sync/click.wav` | The tones of the sync measurement |
+| `ui/left.png`, `ui/tint.png` | Color fades |
 
 AI-generated images made by the owner of this fork with Google Gemini (Nano Banana 3), GPL-2.0-or-later as far as rights in them exist:
 
 | Files | Source |
 |---|---|
-| `avatars/set/*.png`, `../design/avatars/sheets/*.jpg` | The sheets are the generated originals, `design/avatars/build.mjs` cuts the animals out of them |
+| `avatars/set/*.png` | The 12 animals, cut out of the generated pictures as transparent 512x512 PNGs |
 
 ## Sounds (`game/sounds/`)
 
-`start.wav`, `back.wav`, `option.wav` and `applause.wav` are made by `tools/make-sounds.py`. Claude wrote the code, no recordings or samples of others are used. License: GPL-2.0-or-later.
+`start.wav`, `back.wav`, `option.wav` and `applause.wav` were calculated by a script that Claude wrote once (removed afterwards). No recordings or samples of others are used. License: GPL-2.0-or-later.
 
 ## About files without a recorded source
 

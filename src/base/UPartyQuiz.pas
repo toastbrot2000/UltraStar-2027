@@ -208,6 +208,7 @@ var
   Cost, BestCost: real;
   T: integer;
   Item: TQuizItem;
+  Same: boolean;
 
   function KeyOf(Place: integer): UTF8String;
   begin
@@ -279,11 +280,12 @@ begin
       begin
         if I = Item.Song then
           Continue;
-        Cost := 0;
+        // a flag, not MaxDouble: where real has more digits (Linux on x86_64)
+        // a comparison with that constant is never true
+        Same := false;
         for K := 0 to High(Order) do
-          if KeyOf(Order[K]) = KeyOf(I) then
-            Cost := MaxDouble;
-        if Cost = MaxDouble then
+          Same := Same or (KeyOf(Order[K]) = KeyOf(I));
+        if Same then
           Continue;
         if (Songs[I].Year > 0) and (Songs[Item.Song].Year > 0) then
           Cost := Abs(Songs[I].Year - Songs[Item.Song].Year)

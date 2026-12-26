@@ -17,6 +17,7 @@ uses
   {$ENDIF}
   consoletestrunner,
   TestPartyRules,
+  TestPartyTitles,
   TestSongs,
   TestData,
   TestQueue,

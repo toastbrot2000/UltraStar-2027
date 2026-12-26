@@ -140,6 +140,13 @@ type
     PickedAt: integer;   // when they had chosen before
   end;
 
+  // a round that counted, for the titles at the end
+  TBooked = record
+    Round: TRound;
+    Res: TRoundResult;
+  end;
+  TBookedList = array of TBooked;
+
   TPartyRules = class
     private
       fMet: array of record
@@ -186,6 +193,7 @@ type
       Played: integer;   // rounds
       Closed: boolean;   // the last round, the one for everybody, is over
       Champion: TGuest;  // won the final
+      History: TBookedList; // every round that counted, in order
       constructor Create;
       destructor Destroy; override;
       procedure Clear;
@@ -525,6 +533,7 @@ begin
   fUndo := Default(TUndo);
   fPick := nil;
   Played := 0;
+  History := nil;
 end;
 
 function TPartyRules.Add(const Name: UTF8String; Tag: pointer): TGuest;
@@ -1145,6 +1154,9 @@ begin
   if R.Twist <> twNone then
     fTwist := R.Twist;
   Inc(Played);
+  SetLength(History, Length(History) + 1);
+  History[High(History)].Round := R;
+  History[High(History)].Res := Res;
   fBefore := R.Kind;
   Closed := Closed or R.Last;
   for I := 0 to High(fLast) do
@@ -1198,6 +1210,7 @@ begin
     Exit;
   fUndo.Can := false;
   Dec(Played);
+  SetLength(History, Max(0, Length(History) - 1));
   fBefore := fUndo.Before;
   Closed := fUndo.Closed;
   fLast := fUndo.Last;

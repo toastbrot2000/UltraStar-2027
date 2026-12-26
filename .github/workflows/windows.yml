@@ -1,0 +1,166 @@
+# Builds the game and the installer for Windows, runs the unit tests, then installs the
+# game and starts it once without a window. The installer is kept with the run.
+# Building the DLLs and the toolchain follow the workflow of UltraStar Deluxe, the check
+# of the finished package and the caching follow the one of UltraStar CE (GPL-2.0-or-later).
+name: Windows
+
+on:
+  push:
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**', 'relay/**', '.github/ISSUE_TEMPLATE/**']
+  pull_request:
+    paths-ignore: ['**.md', 'docs/**', 'relay/**', '.github/ISSUE_TEMPLATE/**']
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    env:
+      FPC_VERSION: 3.2.4
+      FPC32_SHA256: 476d558f271bf13525b8f4e7394ff07c350afcd1cc6c05d2e616e0c7b4175586
+      FPC64_SHA256: cf6ffda042ea784141fca8b44e1f470202df3d4d49f80eb7b7ecd7480d62b32c
+      INNO_VERSION: 7.1.1
+      INNO_SHA256: 8a5a6711c3766a6e5fb74f280ba0e3551e719ce94538d901fdbd1f8f9920b3f0
+      MESA_VERSION: 26.3.3
+      MESA_SHA256: fd4038ac84d1e95b72675178c9fe02b92ae5eb8b8683d3bfe64c21704944e97e
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - name: Keep the line endings of the repository
+        shell: pwsh
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: msys2/setup-msys2@44f5200f40cc9c28b5d3fdc83540783f92d61f5e # v2.35.0
+        with:
+          msystem: UCRT64
+          update: false
+          install: >-
+            base-devel
+            git
+            mingw-w64-ucrt-x86_64-toolchain
+            mingw-w64-ucrt-x86_64-autotools
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-meson
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-nasm
+
+      # saved right after they are made, so that a failure further down does not lose them
+      - name: Look for the cached compiler
+        id: fpc
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:\FPC
+          key: windows-fpc-${{ env.FPC_VERSION }}
+
+      - name: Install the compiler
+        if: steps.fpc.outputs.cache-hit != 'true'
+        shell: pwsh
+        timeout-minutes: 20
+        run: |
+          $base = "https://downloads.freepascal.org/fpc/dist/$env:FPC_VERSION/i386-win32/fpc-$env:FPC_VERSION.i386-win32"
+          foreach ($p in @(@("$base.exe", $env:FPC32_SHA256), @("$base.cross.x86_64-win64.exe", $env:FPC64_SHA256))) {
+            curl.exe -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$env:RUNNER_TEMP\fpc.exe" $p[0]
+            if ($LASTEXITCODE -ne 0) { throw "Not loaded: $($p[0])" }
+            if ((Get-FileHash "$env:RUNNER_TEMP\fpc.exe").Hash -ne $p[1]) { throw "Wrong checksum: $($p[0])" }
+            $r = Start-Process "$env:RUNNER_TEMP\fpc.exe" "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
+            if ($r.ExitCode -ne 0) { throw "The installer of the compiler ended with $($r.ExitCode)" }
+          }
+
+      - name: Keep the compiler
+        if: steps.fpc.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:\FPC
+          key: ${{ steps.fpc.outputs.cache-primary-key }}
+
+      - name: Look for the cached DLLs
+        id: dlls
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dists/windows/prefix
+          key: windows-dlls-${{ hashFiles('dists/windows/tasks.sh', 'dists/windows/*.patch') }}
+
+      - name: Build the DLLs
+        if: steps.dlls.outputs.cache-hit != 'true'
+        run: make -C dists/windows
+
+      - name: Keep the DLLs
+        if: steps.dlls.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: dists/windows/prefix
+          key: ${{ steps.dlls.outputs.cache-primary-key }}
+
+      - name: Build the game
+        run: |
+          # the cached DLLs count as newer than the checkout
+          touch "dists/windows/prefix/$(uname -m)/built_libs"
+          make -C dists/windows install
+          export FPCDIR="/c/FPC/$FPC_VERSION"
+          export PATH="$PATH:$FPCDIR/bin/i386-win32" FPCCFG="$FPCDIR/bin/i386-win32/fpc.cfg" FPCMAKE="$FPCDIR/bin/i386-win32/fpcmake"
+          ./autogen.sh
+          ./configure
+          make -C src
+
+      - name: Unit tests
+        run: |
+          export PATH="$PATH:/c/FPC/$FPC_VERSION/bin/i386-win32"
+          sh test/run.sh
+
+      - name: Get Inno Setup, and OpenGL in software for the start
+        shell: pwsh
+        run: |
+          function Load($url, $sha, $file) {
+            curl.exe -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o $file $url
+            if ($LASTEXITCODE -ne 0) { throw "Not loaded: $url" }
+            if ((Get-FileHash $file).Hash -ne $sha) { throw "Wrong checksum: $url" }
+          }
+          $tag = "is-" + $env:INNO_VERSION.Replace(".", "_")
+          Load "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION-x64.exe" $env:INNO_SHA256 "$env:RUNNER_TEMP\inno.exe"
+          $r = Start-Process "$env:RUNNER_TEMP\inno.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "Inno Setup ended with $($r.ExitCode)" }
+          Load "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-mingw.7z" $env:MESA_SHA256 "$env:RUNNER_TEMP\mesa.7z"
+          7z x "$env:RUNNER_TEMP\mesa.7z" "-o$env:RUNNER_TEMP\mesa" -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Mesa not unpacked" }
+
+      - name: Build the installer
+        run: |
+          export ISCC="$(cygpath -u "$RUNNER_TEMP")/inno/ISCC.exe" STRIP=/ucrt64/bin/strip.exe REPO="$GITHUB_REPOSITORY"
+          installer/wizard/build.sh
+
+      - name: Install it and start the game once
+        shell: pwsh
+        run: |
+          $app = "$env:RUNNER_TEMP\app"
+          $setup = (Get-Item build\installer\UltraStar-2027-Setup-*.exe).FullName
+          $r = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=$app /songs=$env:RUNNER_TEMP\songs /extras=none /desktop=0" -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "The setup ended with $($r.ExitCode)" }
+          # the runner has no graphics card; show what is added, it must not hide a missing DLL
+          (Get-ChildItem "$env:RUNNER_TEMP\mesa\x64\*.dll").Name
+          Copy-Item "$env:RUNNER_TEMP\mesa\x64\*.dll" $app
+          # only Windows and the shell on the PATH, so that a DLL missing in the setup is noticed
+          $env:PATH = "C:\Program Files\Git\usr\bin;C:\Windows\System32;C:\Windows"
+          $env:GAME = $app.Replace("\", "/")
+          & "C:\Program Files\Git\usr\bin\sh.exe" test/smoke.sh
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: UltraStar-2027-Setup-${{ github.sha }}
+          path: build/installer/UltraStar-2027-Setup-*.exe
+          if-no-files-found: error
+          retention-days: 14

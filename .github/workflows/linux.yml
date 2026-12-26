@@ -1,15 +1,22 @@
-# Builds the game on Ubuntu, runs the unit tests and starts the game once without a window.
+# Builds the game on Ubuntu, runs all tests and starts the game once without a window.
 name: Linux
 
 on:
   push:
-    branches: [main]
+    branches: ['**']
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   pull_request:
-    branches: [main]
+    paths-ignore: ['**.md', 'docs/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
+
+# a newer push to a branch replaces the run before; on main every commit gets its result
+concurrency:
+  group: linux-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  cancel-in-progress: true
 
 jobs:
   build:
@@ -33,6 +40,9 @@ jobs:
 
       - name: Unit tests
         run: sh test/run.sh
+
+      - name: Relay tests
+        run: node --test relay/test/*.mjs
 
       - name: Start the game once
         run: sh test/smoke.sh

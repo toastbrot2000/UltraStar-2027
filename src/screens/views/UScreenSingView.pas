@@ -125,7 +125,7 @@ procedure TScreenSingView.Play;
 var
   T: integer;
   Now: real;
-  MedleyOver: boolean;
+  MedleyOver, Ending: boolean;
 begin
   Now := LyricsState.GetCurrentTime();
 
@@ -144,9 +144,24 @@ begin
 
   Now := LyricsState.GetCurrentTime();
   MedleyOver := Singing.Medley and (Now > ScreenSing.MedleyEnd);
+  Ending := ScreenSing.FinishedMusic or MedleyOver or ((CurrentSong.Finish > 0) and (Now * 1000 > CurrentSong.Finish));
 
-  if (not ScreenSing.FinishedMusic) and (not MedleyOver) and
-     ((CurrentSong.Finish = 0) or (Now * 1000 <= CurrentSong.Finish)) then
+  // A voice reaches the game MicDelay later than the music (see
+  // TLyricsState.UpdateBeats). When the music ends right after the last note,
+  // its last moment would not be heard yet, so the lyrics clock runs on for
+  // that long; no later note can count, the scoring stays behind the end.
+  // Found by Daniel Gruss for UltraStar CE (commit e1978281, GPL-2.0-or-later);
+  // this is a smaller version of our own for the one delay of this game.
+  if not Ending then
+    ScreenSing.TailEnd := -1
+  else if not ScreenSing.FadeOut and (ScreenSing.TailEnd < 0) then
+  begin
+    ScreenSing.TailEnd := Now + Ini.MicDelay / 1000;
+    ScreenSing.TailTicks := SDL_GetTicks + cardinal(Ini.MicDelay) + 500;
+  end;
+
+  if not Ending or (not ScreenSing.FadeOut and (Now < ScreenSing.TailEnd) and
+     (integer(ScreenSing.TailTicks - SDL_GetTicks) > 0)) then
   begin
     // analyze song if not paused
     if (not ScreenSing.Paused) then

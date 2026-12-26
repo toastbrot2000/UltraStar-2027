@@ -184,6 +184,8 @@ uses
   UGraphic,
   ULanguage,
   UMusic,
+  UPath,
+  UPlatform,
   UNote,
   UPlaylist,
   URecord,

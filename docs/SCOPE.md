@@ -68,7 +68,7 @@ Who is here? Choose the faces, the length and the songs (all of them or one play
 | Pass the mic | Four people, two microphones, the screen says when to hand over |
 | Mystery box | A duel, but the three songs are only numbers until the song begins |
 | On your own | A duel without the voice of the record, only songs that have a track without it |
-| Guess the song | Everybody in two sides, nobody sings. Three songs that were sung often on this computer, first only as a melody, then without the voice, then the record. Whoever presses their key first chooses among four covers; the sooner, the more points. A wrong answer sits that side out for the song. Once per party, somewhere in the first two thirds, from two people on |
+| Guess the song | Everybody in two sides, nobody sings. Three songs that were sung often on this computer, first only as a melody, then without the voice, then the record. Whoever presses their key first (A or L, or a controller: with one its two shoulder buttons, with two one each) chooses among four covers; the sooner, the more points. A wrong answer sits that side out for the song. Once per party, somewhere in the first two thirds, from two people on |
 | All against one | Whoever leads sings alone, all others share the second microphone (three to eight people). Only as the last round |
 | Hot potato | One microphone goes around, everybody sings a few lines (three to eight people). Only as the last round, taking turns with all against one from party to party |
 | Final | Only if several people have the most stars. Whoever wins it wins the party |

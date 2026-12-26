@@ -116,6 +116,7 @@ var
   Joy: TJoy = nil;
   PadHandler: TPadHandler = nil;
   LastInputDevice: TInputDevice = idKeyboard;
+  TestPads: integer = 0; // controllers that the test script pretends are there
 
 procedure InitializeJoystick;
 procedure FinalizeJoyStick;
@@ -515,7 +516,7 @@ end;
 
 function TJoy.IsConnected(Slot: integer): boolean;
 begin
-  Result := (Slot >= 0) and (Slot <= High(fPads)) and Assigned(fPads[Slot].Handle);
+  Result := (Slot >= 0) and (Slot <= High(fPads)) and (Assigned(fPads[Slot].Handle) or (Slot < TestPads));
 end;
 
 function TJoy.GetCount: integer;
@@ -524,7 +525,7 @@ var
 begin
   Result := 0;
   for I := 0 to High(fPads) do
-    if Assigned(fPads[I].Handle) then
+    if Assigned(fPads[I].Handle) or (I < TestPads) then
       Inc(Result);
 end;
 

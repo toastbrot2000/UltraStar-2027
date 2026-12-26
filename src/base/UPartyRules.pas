@@ -192,6 +192,7 @@ type
       Closed: boolean;   // the last round, the one for everybody, is over
       Champion: TGuest;  // won the final
       QuizReady: boolean; // there are enough known songs for guess the song, see PickQuiz
+      TryQuiz: boolean;   // once, to try it: guess the song as the second round (see TParty.Start)
       constructor Create;
       destructor Destroy; override;
       procedure Clear;
@@ -533,6 +534,7 @@ begin
   fPick := nil;
   fQuizDone := false;
   fQuizAt := -1;
+  TryQuiz := false;
   Played := 0;
 end;
 
@@ -947,7 +949,11 @@ end;
 function TPartyRules.QuizNow: boolean;
 begin
   Result := false;
-  if fQuizDone or not QuizReady or (Present < 2) or (Present > MAX_CREW) or (Played < 2) or (RoundsLeft < 3) then
+  if fQuizDone or not QuizReady or (Present < 2) or (Present > MAX_CREW) then
+    Exit;
+  if TryQuiz and (Played >= 1) and (RoundsLeft >= 2) then
+    Exit(true);
+  if (Played < 2) or (RoundsLeft < 3) then
     Exit;
   // somewhere in the first two thirds of the party
   if fQuizAt < 0 then

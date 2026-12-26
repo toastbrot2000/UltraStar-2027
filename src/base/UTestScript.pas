@@ -12,8 +12,9 @@
  * One command per line, empty lines and lines starting with # are ignored:
  *   wait <ms>               wait
  *   key <SDL key name>      press and release a key, e.g. "key Return"
- *   pad [xbox] <button>     press a controller button: south, east, west, north,
- *                           up, down, left, right, l1, r1, l2, r2, share, options
+ *   pad [n] [xbox] <button> press a button of controller n (1 if left out): south, east,
+ *                           west, north, up, down, left, right, l1, r1, l2, r2, share, options
+ *   pads <n>                pretend that n controllers are connected
  *   text <text>             type text
  *   goto main|song|name|options
  *   select <Artist> : <Title>   select a song in the song screen
@@ -146,17 +147,25 @@ begin
 end;
 
 // a button of a controller that is not there
-procedure PushButton(const Name: string);
+procedure PushButton(Name: string);
 var
   B: TPadButton;
+  Pad: integer;
 begin
+  // "pad 2 south": the second controller
+  Pad := 0;
+  if (Name <> '') and (Name[1] in ['1'..'8']) and (Pos(' ', Name) = 2) then
+  begin
+    Pad := Ord(Name[1]) - Ord('1');
+    Delete(Name, 1, 2);
+  end;
   LastInputDevice := idPlayStation;
   if Pos('xbox ', Name) = 1 then
     LastInputDevice := idXbox;
   for B := Low(B) to High(B) do
     if CompareText(GetEnumName(TypeInfo(TPadButton), Ord(B)), 'pb' + Copy(Name, LastDelimiter(' ', Name) + 1, 20)) = 0 then
     begin
-      PadHandler(0, B, false);
+      PadHandler(Pad, B, false);
       Exit;
     end;
   Log.LogError('Unknown button: ' + Name, cSource);
@@ -327,6 +336,8 @@ begin
       PushKey(Arg);
       Exit; // let the game handle it before the next command
     end
+    else if Command = 'pads' then
+      TestPads := StrToIntDef(Arg, 0)
     else if Command = 'pad' then
     begin
       PushButton(Arg);

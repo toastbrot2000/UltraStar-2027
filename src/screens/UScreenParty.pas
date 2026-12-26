@@ -47,6 +47,11 @@ uses
 const
   QUIZ_KEYS: array[0..1] of string = ('A', 'L');
 
+// Controllers in guess the song: with two or more the first two connected ones are the
+// two sides (any face or shoulder button), with one its two shoulder buttons are.
+function QuizPadSide(Pad: integer): integer;   // -1: not one of the two
+function QuizKeyLabel(N: integer): UTF8String; // what the side presses, as shown
+
 const
   MAX_FACES = 10;
 
@@ -133,11 +138,45 @@ uses
   UDisplay,
   UGraphic,
   UIni,
+  UJoystick,
   UMusic,
   UNote,
   UPlaylist,
   URecord,
   URenderer;
+
+function QuizPadSide(Pad: integer): integer;
+var
+  I, N: integer;
+begin
+  Result := -1;
+  if not Assigned(Joy) then
+    Exit;
+  N := 0;
+  for I := 0 to cMaxPads - 1 do
+    if Joy.IsConnected(I) then
+    begin
+      if I = Pad then
+        Exit(IfThen(N < 2, N, -1));
+      Inc(N);
+    end;
+end;
+
+function QuizKeyLabel(N: integer): UTF8String;
+const
+  SHOULDER: array[0..1] of UTF8String = ('L1', 'R1');
+  BUMPER: array[0..1] of UTF8String = ('LB', 'RB');
+begin
+  Result := QUIZ_KEYS[N];
+  if not Assigned(Joy) or (Joy.Count = 0) then
+    Exit;
+  if Joy.Count >= 2 then
+    Result := IntToStr(N + 1) // the number of the controller
+  else if LastInputDevice = idXbox then
+    Result := BUMPER[N]
+  else
+    Result := SHOULDER[N];
+end;
 
 const
   ASK_END = 1;
@@ -1027,7 +1066,7 @@ var
             Y - 30 + (Mic div Cols) * Small * 1.5, Small, Ground, -1);
           Inc(Mic);
         end;
-      KeyCap(QUIZ_KEYS[N], MidX - KeyCapW(QUIZ_KEYS[N]) / 2, 928);
+      KeyCap(QuizKeyLabel(N), MidX - KeyCapW(QuizKeyLabel(N)) / 2, 928);
     end
     else if R.Kind = rkSwap then
     begin

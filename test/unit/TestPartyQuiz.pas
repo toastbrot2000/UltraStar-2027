@@ -41,6 +41,7 @@ type
       procedure GetsEasier;
       procedure ThreeSongsThenOver;
       procedure OncePerPartyInTheMiddle;
+      procedure TryItAsSecondRound;
       procedure SidesAreEven;
       procedure QuizTakesNoTurn;
       procedure FasterSideWins;
@@ -392,6 +393,34 @@ begin
       PlayOne(R, X);
       AssertFalse(X.Kind = rkQuiz);
     end;
+  finally
+    R.Free;
+  end;
+end;
+
+procedure TPartyQuizTest.TryItAsSecondRound;
+var
+  R: TPartyRules;
+  X: TRound;
+  N: integer;
+begin
+  R := TPartyRules.Create;
+  try
+    R.Mics := 2;
+    for N := 2 to 6 do
+    begin
+      Guests(R, N);
+      R.Goal := GoalFor(N, 1);
+      R.QuizReady := true;
+      R.TryQuiz := true;
+      PlayOne(R, X);
+      AssertFalse('not the first round', X.Kind = rkQuiz);
+      PlayOne(R, X);
+      AssertTrue(Format('the second round, %d guests', [N]), X.Kind = rkQuiz);
+    end;
+    // a new party is as usual again
+    Guests(R, 4);
+    AssertFalse(R.TryQuiz);
   finally
     R.Free;
   end;

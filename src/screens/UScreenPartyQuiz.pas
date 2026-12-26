@@ -21,6 +21,7 @@ interface
 
 uses
   Classes,
+  UJoystick,
   UMusic,
   UPartyQuiz,
   USong,
@@ -35,6 +36,7 @@ type
       fBacking: boolean;     // the song has a track without the voice
       fMelody: TAudioPlaybackStream;
       fMelodyData: TMemoryStream;
+      fNotes: TQuizNotes;    // the melody, also drawn when there is no video
       fVideo: IVideo;
       fPlaying: boolean;     // music and melody run
       fStage: TQuizStage;
@@ -50,14 +52,17 @@ type
       procedure Sound;
       procedure Finish;
       procedure DrawVideo;
+      procedure DrawNotes;
       procedure DrawSide(N: integer);
       procedure DrawListen;
       procedure DrawChoices;
       procedure DrawReveal;
       function SideTitle(N: integer): UTF8String;
+      procedure Buzz(Side: integer);
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      function ParseController(Pad: integer; Button: TPadButton; Repeated: boolean): boolean; override;
       procedure Answered(Tag: integer); override;
       function BackSong: TSong; override;
     public
@@ -212,6 +217,7 @@ begin
           Notes[N].Stop := Min(QUIZ_LONG, B);
           Notes[N].Hz := QuizToneHz(Tone);
         end;
+  fNotes := Notes;
   Samples := QuizMelody(Notes, QUIZ_LONG, RATE);
   fMelodyData := TMemoryStream.Create;
   if Length(Samples) > 0 then
@@ -288,6 +294,53 @@ begin
   FadeTo(@ScreenParty, SoundLib.Start);
 end;
 
+procedure TScreenPartyQuiz.Buzz(Side: integer);
+begin
+  if fGame.Buzz(Side) then
+  begin
+    Hold;
+    SoundLib.Option.Play;
+  end;
+end;
+
+// one controller: its shoulder buttons are the two sides; two or more: each side its own,
+// and while a side chooses, only its controller moves
+function TScreenPartyQuiz.ParseController(Pad: integer; Button: TPadButton; Repeated: boolean): boolean;
+var
+  Side: integer;
+begin
+  Result := false;
+  if Asking or not Assigned(Joy) then
+    Exit(inherited ParseController(Pad, Button, Repeated));
+  Side := -1;
+  if Joy.Count >= 2 then
+  begin
+    if Button in [pbSouth, pbWest, pbNorth, pbL1, pbR1, pbL2, pbR2] then
+      Side := QuizPadSide(Pad);
+  end
+  else if Button = pbL1 then
+    Side := 0
+  else if Button = pbR1 then
+    Side := 1;
+
+  case fGame.Phase of
+    qpListen:
+      if Side >= 0 then
+      begin
+        if not Repeated then
+          Buzz(Side);
+        Exit(true);
+      end;
+    qpPick:
+      if (Joy.Count >= 2) and (QuizPadSide(Pad) <> fGame.Side) then
+        Exit(true) // the other side must not choose for them
+      else if Button in [pbL1, pbR1, pbL2, pbR2] then
+        Exit(true);
+  end;
+  if not Result then
+    Result := inherited ParseController(Pad, Button, Repeated);
+end;
+
 procedure TScreenPartyQuiz.Key(K: cardinal);
 var
   Side: integer;
@@ -300,11 +353,8 @@ begin
 
   case fGame.Phase of
     qpListen:
-      if (Side >= 0) and fGame.Buzz(Side) then
-      begin
-        Hold;
-        SoundLib.Option.Play;
-      end
+      if Side >= 0 then
+        Buzz(Side)
       else if K = SDLK_ESCAPE then
         Ask(Tr('UI_QZ_STOP'), Tr('UI_QZ_STOP_INFO'), Tr('UI_QZ_STOP_YES'), ASK_STOP);
     qpPick:
@@ -345,6 +395,39 @@ begin
 end;
 
 // ---------------------------------------------------------------- drawing
+
+// Without a video the melody passes by as quiet bars, like notes without words:
+// something moves, and nothing gives the song away.
+procedure TScreenPartyQuiz.DrawNotes;
+const
+  PX = 170;        // per second
+  NOW_X = 0.32;    // where the music is, part of the width
+  TOP = 180;       // band of the pitch
+  BOTTOM = 720;
+  H = 20;
+var
+  I: integer;
+  X, W, Y, T, Alpha: single;
+begin
+  if Assigned(fVideo) or not (fGame.Phase in [qpListen, qpWrong]) then
+    Exit;
+  T := fGame.Clock;
+  for I := 0 to High(fNotes) do
+  begin
+    X := UIW * NOW_X + (fNotes[I].Start - T) * PX;
+    W := Max(H, (fNotes[I].Stop - fNotes[I].Start) * PX - 6);
+    if (X > UIW) or (X + W < 0) then
+      Continue;
+    // two octaves from 196 Hz, see QuizToneHz
+    Y := BOTTOM - Limit01(Log2(fNotes[I].Hz / 196) / 2) * (BOTTOM - TOP);
+    Alpha := 0.14;
+    if (fNotes[I].Start <= T) and (fNotes[I].Stop > T) then
+      Alpha := 0.45
+    else if fNotes[I].Stop <= T then
+      Alpha := 0.07;
+    Box(X, Y - H / 2, W, H, H / 2, White, Alpha);
+  end;
+end;
 
 procedure TScreenPartyQuiz.DrawVideo;
 var
@@ -436,7 +519,14 @@ begin
   else
   begin
     Box(X + W - 150, Y + H / 2 - 62, 124, 124, 22, White, A);
-    TextMid(QUIZ_KEYS[N], X + W - 88, Y + H / 2, 80, wtBlack, Black, A, alCenter);
+    if Assigned(Joy) and (Joy.Count >= 2) then
+    begin
+      // the controller's number, with a word so that nobody takes it for a key
+      TextMid(Tr('UI_QZ_PAD'), X + W - 88, Y + H / 2 - 38, 20, wtBold, Black, A, alCenter);
+      TextMid(QuizKeyLabel(N), X + W - 88, Y + H / 2 + 12, 72, wtBlack, Black, A, alCenter);
+    end
+    else
+      TextMid(QuizKeyLabel(N), X + W - 88, Y + H / 2, IfThen(Length(QuizKeyLabel(N)) > 1, 60, 80), wtBlack, Black, A, alCenter);
   end;
 end;
 
@@ -572,6 +662,7 @@ begin
 
   DrawVideo;
   FadeBox(0, UIH, 0.55, 0.75);
+  DrawNotes;
 
   Mx := Max(1, fGame.Count);
   Headline(Tr('UI_PT_QUIZ'), 84);

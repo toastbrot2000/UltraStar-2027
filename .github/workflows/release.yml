@@ -26,6 +26,8 @@ jobs:
   windows:
     needs: version
     uses: ./.github/workflows/windows.yml
+    with:
+      installer: true
 
   draft:
     needs: [linux, windows]

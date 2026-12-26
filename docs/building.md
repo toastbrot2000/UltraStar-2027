@@ -28,7 +28,7 @@ The way of the original, which also builds all libraries, is in [COMPILING.md](C
 Every push to any branch and every pull request is built and tested, unless it only changes documentation.
 
 - [linux.yml](../.github/workflows/linux.yml): the build on Ubuntu, the unit tests, the tests of the relay and the start without a window.
-- [windows.yml](../.github/workflows/windows.yml): the libraries, the game, the unit tests and the installer. It then installs the game and starts it once from there. The installer is at the bottom of the page of the run for 14 days (GitHub login needed). It has the version number of the last release, so it is for trying things out, not for passing on.
+- [windows.yml](../.github/workflows/windows.yml): the libraries, the game, the unit tests and the start without a window. The installer is only built for a release, or when "Build the installer too" is ticked at a start by hand. The game is then installed with it and started from there.
 - [release.yml](../.github/workflows/release.yml): prepares a release from a tag, see below.
 - [main.yml](../.github/workflows/main.yml): the original's packages for macOS and Linux. It only starts by hand and has not been tried for this fork.
 

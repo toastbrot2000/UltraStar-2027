@@ -2,9 +2,9 @@
 
 A karaoke game for the living room: [UltraStar Deluxe](https://github.com/UltraStar-Deluxe/USDX) with a redesigned interface, more party rounds and phones as an optional remote.
 
-[![Download for Windows](docs/download.svg)](https://github.com/toastbrot2000/UltraStar-2027/releases/latest)
+There is a [simple installer for Windows, with explanations](https://github.com/toastbrot2000/UltraStar-2027/releases/latest), in the releases. If you or your agents are more technical, feel free to [build your own](docs/building.md).
 
-No administrator rights needed. The setup is not signed, so Windows shows a warning at first: "More info", then "Run anyway". No songs are included.
+The installer needs no administrator rights. It is not signed, so Windows shows a warning at first: "More info", then "Run anyway". No songs are included.
 
 ![Two singers' notes, scores and lyrics during a song](docs/screenshots/singing.jpg)
 

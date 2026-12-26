@@ -10,8 +10,9 @@
 
 ### 1. Introduction:
 
-To translate USDX to a new language, copy the file Language.new to [Language].ini with [Language]
-replaced by the English name of your language (e.g. German.ini for German).
+The game comes with English and German. To translate it to a new language, copy the file English.ini
+to [Language].ini with [Language] replaced by the English name of your language (e.g. French.ini for French).
+The game finds the new file by itself.
 Translate all texts according to section (2) of this file.
 
 ---
@@ -20,7 +21,8 @@ Translate all texts according to section (2) of this file.
 
 1. For each target language there is a translation file named [Language].ini where [Language] is the target
    language.
-2. All lines that have not been translated so far are prefixed with `;TODO:` like the following line
+2. Put `;TODO: ` in front of all lines that you do not translate. The game then uses the English text.
+   Lines that have not been translated so far are prefixed with `;TODO:` like the following line
    
    ```
    ;TODO: SOME_OPTION=English text here

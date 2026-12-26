@@ -10,6 +10,7 @@
 // /game/<room>/next      the game hands in answers and waits for questions
 // /game/<room>/close     the game is done
 // /r/<room>/...          the phones; everything is passed to the game
+// /  and  /<CODE>        a guest types the short code from the TV instead of scanning
 
 const ROOM = /^[0-9a-f]{16}$/;
 const WAIT_MS = 20000;        // a question of the game waits this long
@@ -25,6 +26,18 @@ const MAX_EACH = 16;          // the page's own questions
 const MAX_EACH_COVERS = 40;   // pictures, a list asks for many at once
 const MAX_CALLS = 20;         // questions the game gets in one round
 const MAX_PICTURES = 4;       // of them pictures
+
+// The short code next to the guests' QR code. No vowels and no Y, so no
+// words by accident; of each pair that looks alike only one (0/O, 1/I/L, 2/Z,
+// 5/S, 6/G, 8/B, Q/O). 22 signs, 5 places: about 5.2 million codes.
+const CODE_SIGNS = 'CDFHJKMNPRTVWX23456789';
+const CODE_LENGTH = 5;
+const CODE_HOURS = 12;          // at most; a code ends with its room anyway
+// guessing: wrong codes within this window, per phone and for everybody
+const MISS_WINDOW_MS = 15 * 60000;
+const MAX_MISSES_EACH = 6;
+const MAX_MISSES_ALL = 60;
+const GUEST = /^[0-9a-f]{32}$/;
 
 const PAGE_POLICY = "default-src 'none'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
   "script-src 'unsafe-inline'; style-src 'unsafe-inline'; manifest-src 'none'; base-uri 'none'; " +
@@ -89,6 +102,54 @@ function phoneOf(address) {
   return full.slice(0, 4).map((x) => x.padStart(4, '0')).join(':') + '::/64';
 }
 
+// what a guest typed, as a code: capitals, without spaces or dashes; '' when it cannot be one
+function asCode(text) {
+  const t = String(text || '').toUpperCase().replace(/[\s-]/g, '');
+  if (t.length !== CODE_LENGTH) return '';
+  for (const c of t) if (!CODE_SIGNS.includes(c)) return '';
+  return t;
+}
+
+function newCode() {
+  // the remainder of a byte would favour some signs: only bytes below a whole multiple count
+  const top = 256 - (256 % CODE_SIGNS.length);
+  let code = '';
+  while (code.length < CODE_LENGTH) {
+    for (const b of crypto.getRandomValues(new Uint8Array(16))) {
+      if (b < top && code.length < CODE_LENGTH) code += CODE_SIGNS[b % CODE_SIGNS.length];
+    }
+  }
+  return code;
+}
+
+// the page where a guest types the code; wrong = after a code that leads nowhere
+function codePage(wrong) {
+  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>UltraStar 2027</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;' +
+    'background:#0b0b10;color:#fff;font:18px/1.5 system-ui,sans-serif;text-align:center;padding:24px">' +
+    '<form method="get" action="/j" style="max-width:340px">' +
+    '<h1 style="font-size:26px;margin:0 0 8px">Code vom Fernseher</h1>' +
+    '<p style="opacity:.75;margin:0 0 20px">Type the code from the TV.</p>' +
+    (wrong ? '<p style="color:#ffb4a8;margin:0 0 16px">Dieser Code führt nirgends hin. Tippfehler, oder gilt er nicht mehr? ' +
+      'Der QR-Code am Fernseher geht immer. / This code leads nowhere: a typo, or it has ended. The QR code on the TV always works.</p>' : '') +
+    '<input name="c" maxlength="9" autocomplete="off" autocorrect="off" autocapitalize="characters" spellcheck="false" ' +
+    'aria-label="Code" autofocus style="box-sizing:border-box;width:100%;font:700 40px/1.2 ui-monospace,monospace;' +
+    'letter-spacing:.2em;text-align:center;text-transform:uppercase;padding:12px;border-radius:12px;border:2px solid #555;' +
+    'background:#16161d;color:#fff">' +
+    '<button style="margin-top:16px;width:100%;font:700 20px system-ui,sans-serif;padding:14px;border:0;border-radius:12px;' +
+    'background:#fff;color:#0b0b10">Los / Go</button></form>';
+  return new Response(html, {
+    status: wrong ? 404 : 200,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
+}
+
 // the body of a phone's question, null when it is larger than allowed
 async function readSmall(request) {
   if (!request.body) return '';
@@ -127,7 +188,7 @@ export default {
       }
       if (parts.length === 3 && parts[2] === 'open') {
         const room = randomHex(8);
-        const answer = await env.ROOMS.get(env.ROOMS.idFromName(room)).fetch('https://room/open', { method: 'POST' });
+        const answer = await env.ROOMS.get(env.ROOMS.idFromName(room)).fetch('https://room/open', { method: 'POST', headers: { 'X-Room': room } });
         if (!answer.ok) return plain(500);
         return json({ room });
       }
@@ -167,15 +228,96 @@ export default {
       return answer;
     }
 
+    // a guest types the code: on the start page, or right behind the address
+    if (request.method === 'GET' && env.CODES && (url.pathname === '/' || url.pathname === '/j' || parts.length === 2)) {
+      if (url.pathname === '/') return codePage(false);
+      const typed = url.pathname === '/j' ? url.searchParams.get('c') : decodeURIComponent(parts[1]);
+      // everything else that is not a code stays as unknown as before
+      if (url.pathname !== '/j' && !asCode(typed)) return plain(404);
+      const found = await env.CODES.get(env.CODES.idFromName('codes')).fetch('https://codes/find', {
+        method: 'POST',
+        headers: { 'X-Code': asCode(typed), 'X-Who': phoneOf(request.headers.get('CF-Connecting-IP') || '') },
+      });
+      if (found.status !== 200) return codePage(true);
+      const { room, guest } = await found.json();
+      return new Response(null, {
+        status: 303,
+        headers: {
+          Location: url.origin + '/r/' + room + '/#g=' + guest,
+          'Cache-Control': 'no-store',
+          'Referrer-Policy': 'no-referrer',
+        },
+      });
+    }
+
     return plain(404);
   },
 };
 
+// All short codes of this relay, one object for everybody, so that a code is
+// never given twice and guessing is counted in one place. A code leads to a
+// room and the guests' key of that evening; it ends with the room, when the
+// game makes new keys, and after CODE_HOURS at the latest. A wrong code, an
+// ended one and too many tries all get the same answer.
+export class Codes {
+  constructor(state) {
+    this.state = state;
+    this.misses = new Map();    // phone -> wrong tries in this window
+    this.missesAll = 0;
+    this.window = Date.now();
+  }
+
+  async fetch(request) {
+    const what = new URL(request.url).pathname;
+    if (what === '/make') {
+      const { room, guest } = await request.json();
+      if (!ROOM.test(room || '') || !GUEST.test(guest || '')) return plain(400);
+      await this.drop(room);
+      let code;
+      do code = newCode(); while (await this.state.storage.get('c:' + code));
+      await this.state.storage.put({ ['c:' + code]: { room, guest, until: Date.now() + CODE_HOURS * 3600000 }, ['r:' + room]: code });
+      return json({ code });
+    }
+    if (what === '/drop') {
+      const { room } = await request.json();
+      if (ROOM.test(room || '')) await this.drop(room);
+      return json({ ok: true });
+    }
+    if (what === '/find') return this.find(request.headers.get('X-Code') || '', (request.headers.get('X-Who') || '').slice(0, 64));
+    return plain(404);
+  }
+
+  async drop(room) {
+    const old = await this.state.storage.get('r:' + room);
+    if (old) await this.state.storage.delete(['c:' + old, 'r:' + room]);
+  }
+
+  async find(code, who) {
+    if (Date.now() - this.window >= MISS_WINDOW_MS) {
+      this.misses.clear();
+      this.missesAll = 0;
+      this.window = Date.now();
+    }
+    // too many wrong tries: nothing is looked up any more, the answer stays the same
+    if (this.missesAll >= MAX_MISSES_ALL || (this.misses.get(who) || 0) >= MAX_MISSES_EACH) return plain(404);
+    const entry = code ? await this.state.storage.get('c:' + code) : undefined;
+    if (entry && entry.until > Date.now()) return json({ room: entry.room, guest: entry.guest });
+    if (entry) await this.state.storage.delete(['c:' + code, 'r:' + entry.room]);
+    this.misses.set(who, (this.misses.get(who) || 0) + 1);
+    this.missesAll++;
+    return plain(404);
+  }
+}
+
 // One room per evening: the game's open question, the phones' questions and
 // the answers on their way back. Everything lives in memory only.
 export class Room {
-  constructor(state) {
+  constructor(state, env) {
     this.state = state;
+    this.env = env || {};
+    this.room = '';             // its own name, for the short code
+    this.guest = '';            // the guests' key the code leads to
+    this.code = '';
     this.open = undefined;
     this.queue = [];
     this.waiting = new Map();   // id of a phone's question -> resolve
@@ -187,7 +329,12 @@ export class Room {
   }
 
   async isOpen() {
-    if (this.open === undefined) this.open = (await this.state.storage.get('open')) || 0;
+    if (this.open === undefined) {
+      this.open = (await this.state.storage.get('open')) || 0;
+      this.room = (await this.state.storage.get('room')) || '';
+      this.guest = (await this.state.storage.get('guest')) || '';
+      this.code = (await this.state.storage.get('code')) || '';
+    }
     return this.open > 0;
   }
 
@@ -196,7 +343,8 @@ export class Room {
     if (what === '/open') {
       this.open = Date.now();
       this.lastGame = this.open;
-      await this.state.storage.put('open', this.open);
+      this.room = ROOM.test(request.headers.get('X-Room') || '') ? request.headers.get('X-Room') : '';
+      await this.state.storage.put({ open: this.open, room: this.room });
       await this.state.storage.setAlarm(Date.now() + IDLE_MS);
       return json({ ok: true });
     }
@@ -219,8 +367,31 @@ export class Room {
     else await this.state.storage.setAlarm(Date.now() + IDLE_MS);
   }
 
+  // the short code for the guests' key the game sends; a new key gets a new code, the old one ends
+  async codeFor(guest) {
+    if (!this.env.CODES || !this.room || typeof guest !== 'string' || !GUEST.test(guest)) return '';
+    if (guest === this.guest && this.code) return this.code;
+    const made = await this.env.CODES.get(this.env.CODES.idFromName('codes')).fetch('https://codes/make', {
+      method: 'POST',
+      body: JSON.stringify({ room: this.room, guest }),
+    });
+    if (!made.ok) return '';
+    this.guest = guest;
+    this.code = (await made.json()).code;
+    await this.state.storage.put({ guest: this.guest, code: this.code });
+    return this.code;
+  }
+
   async shut() {
     this.open = 0;
+    if (this.code && this.env.CODES) {
+      await this.env.CODES.get(this.env.CODES.idFromName('codes')).fetch('https://codes/drop', {
+        method: 'POST',
+        body: JSON.stringify({ room: this.room }),
+      });
+    }
+    this.code = '';
+    this.guest = '';
     await this.state.storage.deleteAlarm();
     await this.state.storage.deleteAll();
     for (const done of this.waiting.values()) done(null);
@@ -238,6 +409,8 @@ export class Room {
       return plain(400);
     }
     this.lastGame = Date.now();
+    const before = this.code;
+    const code = await this.codeFor(data.guest);
     for (const reply of Array.isArray(data.replies) ? data.replies : []) {
       const done = this.waiting.get(reply.id);
       if (done) {
@@ -245,7 +418,8 @@ export class Room {
         done(reply);
       }
     }
-    if (this.queue.length === 0) {
+    // a new code goes to the TV at once, it does not wait for questions
+    if (this.queue.length === 0 && code === before) {
       // only one question of the game waits at a time
       if (this.game) this.game();
       let mine;
@@ -265,7 +439,8 @@ export class Room {
     // pictures are big: a few each round, so that a round is quick and the page never waits long
     let n = 0;
     while (n < this.queue.length && n < MAX_CALLS && !this.queue[n].url.startsWith('/api/cover/')) n++;
-    return json({ calls: this.queue.splice(0, Math.min(this.queue.length, MAX_CALLS, n + MAX_PICTURES)) });
+    const calls = this.queue.splice(0, Math.min(this.queue.length, MAX_CALLS, n + MAX_PICTURES));
+    return json(code ? { calls, code } : { calls });
   }
 
   async fromPhone(request) {

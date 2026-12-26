@@ -4,7 +4,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { timingSafeEqual } from 'node:crypto';
-import worker, { Room } from '../worker.js';
+import worker, { Room, Codes } from '../worker.js';
 
 // Cloudflare has this, Node's WebCrypto has not
 if (!crypto.subtle.timingSafeEqual) crypto.subtle.timingSafeEqual = (a, b) => timingSafeEqual(a, b);
@@ -17,19 +17,35 @@ function world() {
   const storage = () => {
     const data = new Map();
     return {
-      get: async (k) => data.get(k), put: async (k, v) => data.set(k, v), deleteAll: async () => data.clear(),
+      get: async (k) => data.get(k),
+      put: async (k, v) => {
+        if (typeof k === 'object') for (const [a, b] of Object.entries(k)) data.set(a, b);
+        else data.set(k, v);
+      },
+      delete: async (k) => { for (const a of [].concat(k)) data.delete(a); },
+      deleteAll: async () => data.clear(),
       setAlarm: async () => {}, deleteAlarm: async () => {},
     };
   };
+  const env = { GAME_TOKEN: TOKEN };
   const ROOMS = {
     idFromName: (name) => name,
     get: (id) => {
-      if (!rooms.has(id)) rooms.set(id, new Room({ storage: storage() }));
+      if (!rooms.has(id)) rooms.set(id, new Room({ storage: storage() }, env));
       const room = rooms.get(id);
       return { fetch: (url, init) => room.fetch(new Request(url, { ...init, duplex: 'half' })) };
     },
   };
-  const env = { GAME_TOKEN: TOKEN, ROOMS };
+  let codes;
+  const CODES = {
+    idFromName: (name) => name,
+    get: () => {
+      codes ??= new Codes({ storage: storage() });
+      return { fetch: (url, init) => codes.fetch(new Request(url, { ...init, duplex: 'half' })) };
+    },
+  };
+  env.ROOMS = ROOMS;
+  env.CODES = CODES;
   const call = (path, init = {}) => worker.fetch(new Request(BASE + path, { duplex: 'half', ...init }), env);
   const game = (path, body) => call('/game' + path, {
     method: 'POST', headers: { Authorization: 'Bearer ' + TOKEN }, body: body === undefined ? undefined : JSON.stringify(body),
@@ -201,4 +217,128 @@ test('a new evening gets a new room, the old one stays closed', async () => {
   assert.notEqual(a, b);
   assert.equal((await w.phone(a, '/')).status, 410);
   await w.end(b);
+});
+
+// ---------------------------------------------------------------- short codes
+
+const GUEST = 'ab'.repeat(16);
+const typed = (w, path, ip = '10.0.0.9') => w.call(path, { headers: { 'CF-Connecting-IP': ip } });
+async function codeOf(w, room, guest = GUEST) {
+  return (await (await w.game('/' + room + '/next', { replies: [], guest })).json()).code;
+}
+
+test('the game gets a short code for its guests, and it leads to them', async () => {
+  const w = world();
+  const room = await w.open();
+  const code = await codeOf(w, room);
+  assert.match(code, /^[CDFHJKMNPRTVWX2-9]{5}$/);
+  const r = await typed(w, '/' + code);
+  assert.equal(r.status, 303);
+  assert.equal(r.headers.get('Location'), BASE + '/r/' + room + '/#g=' + GUEST);
+  assert.equal(r.headers.get('Cache-Control'), 'no-store');
+  assert.equal(r.headers.get('Referrer-Policy'), 'no-referrer');
+  // as typed on the start page: small letters, a space, a dash
+  const spaced = code.toLowerCase().slice(0, 2) + ' ' + code.toLowerCase().slice(2, 4) + '-' + code.toLowerCase().slice(4);
+  assert.equal((await typed(w, '/j?c=' + encodeURIComponent(spaced))).status, 303);
+  // the same key keeps its code; a phone's question wakes the game's waiting round
+  const asked = w.phone(room, '/api/state');
+  assert.equal(await codeOf(w, room), code, 'the same key keeps its code');
+  await asked;
+  await w.end(room);
+});
+
+test('the start page asks for the code, strictly', async () => {
+  const w = world();
+  const r = await w.call('/');
+  assert.equal(r.status, 200);
+  const html = await r.text();
+  assert.match(html, /action="\/j"/);
+  assert.match(r.headers.get('Content-Security-Policy'), /default-src 'none'/);
+  assert.equal(r.headers.get('Cache-Control'), 'no-store');
+  assert.equal((await w.call('/favicon.ico')).status, 404, 'what is no code stays unknown');
+});
+
+test('no guest key or a strange one: no code', async () => {
+  const w = world();
+  const room = await w.open();
+  const a = await (await w.game('/' + room + '/next', { replies: [] })).json();
+  assert.equal(a.code, undefined);
+  const b = await (await w.game('/' + room + '/next', { replies: [], guest: 'not hex' })).json();
+  assert.equal(b.code, undefined);
+  await w.end(room);
+});
+
+test('new keys get a new code, the old one ends at once; so does a closed room', async () => {
+  const w = world();
+  const room = await w.open();
+  const first = await codeOf(w, room);
+  const second = await codeOf(w, room, 'cd'.repeat(16));
+  assert.notEqual(first, second);
+  assert.equal((await typed(w, '/' + first)).status, 404);
+  const r = await typed(w, '/' + second);
+  assert.equal(r.headers.get('Location'), BASE + '/r/' + room + '/#g=' + 'cd'.repeat(16));
+  await w.end(room);
+  assert.equal((await typed(w, '/' + second, '10.0.0.10')).status, 404);
+});
+
+test('two rooms never share a code', async () => {
+  const w = world();
+  const seen = new Set();
+  for (let i = 0; i < 40; i++) {
+    const room = await w.open();
+    const code = await codeOf(w, room);
+    assert.ok(!seen.has(code));
+    seen.add(code);
+  }
+});
+
+test('guessing: wrong, ended and blocked look the same, and stop early', async () => {
+  const w = world();
+  const room = await w.open();
+  const code = await codeOf(w, room);
+  const wrong = code === 'CCCCC' ? 'DDDDD' : 'CCCCC';
+  const miss = await typed(w, '/' + wrong, '10.0.0.1');
+  const missText = await miss.text();
+  assert.equal(miss.status, 404);
+  for (let i = 0; i < 5; i++) await typed(w, '/' + wrong, '10.0.0.1');
+  // six wrong tries: even the right code gives the same page now
+  const blocked = await typed(w, '/' + code, '10.0.0.1');
+  assert.equal(blocked.status, 404);
+  assert.equal(await blocked.text(), missText);
+  assert.equal((await typed(w, '/' + code, '10.0.0.2')).status, 303, 'other guests go on');
+  // everybody together: 60 wrong tries
+  for (let i = 0; i < 60; i++) await typed(w, '/' + wrong, '10.1.' + Math.floor(i / 5) + '.' + (i % 5));
+  assert.equal((await typed(w, '/' + code, '10.0.0.3')).status, 404);
+  // a quarter of an hour later it counts anew
+  const now = Date.now;
+  Date.now = () => now() + 15 * 60000 + 1;
+  try {
+    assert.equal((await typed(w, '/' + code, '10.0.0.1')).status, 303);
+  } finally {
+    Date.now = now;
+  }
+  await w.end(room);
+});
+
+test('a code ends after twelve hours, even if the room is still open', async () => {
+  const w = world();
+  const room = await w.open();
+  const code = await codeOf(w, room);
+  const now = Date.now;
+  Date.now = () => now() + 12 * 3600000 + 1;
+  try {
+    assert.equal((await typed(w, '/' + code)).status, 404);
+  } finally {
+    Date.now = now;
+  }
+  await w.end(room);
+});
+
+test('the signs: no vowels, no look-alikes, all of them used', async () => {
+  const w = world();
+  const room = await w.open();
+  const used = new Set();
+  for (let i = 0; i < 300; i++) for (const c of await codeOf(w, room, i.toString(16).padStart(32, '0'))) used.add(c);
+  assert.equal([...used].sort().join(''), [...'CDFHJKMNPRTVWX23456789'].sort().join(''));
+  await w.end(room);
 });

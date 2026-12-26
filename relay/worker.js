@@ -243,8 +243,11 @@ export default {
       const typed = url.pathname === '/j' ? url.searchParams.get('c') : decodeURIComponent(parts[1]);
       // everything else that is not a code stays as unknown as before
       if (url.pathname !== '/j' && !asCode(typed)) return plain(404);
-      // what cannot be a code is not looked up and uses up nobody's tries
+      // what cannot be a code is not looked up and uses up nobody's tries; neither is
+      // a picture or script of another site that points here
       if (!asCode(typed)) return codePage(true);
+      const dest = request.headers.get('Sec-Fetch-Dest');
+      if (dest && dest !== 'document') return plain(404);
       const ip = request.headers.get('CF-Connecting-IP') || '';
       const found = await env.CODES.get(env.CODES.idFromName('codes')).fetch('https://codes/find', {
         method: 'POST',

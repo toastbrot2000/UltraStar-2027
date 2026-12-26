@@ -1422,6 +1422,12 @@ begin
   end
   else if Party.Round.Kind = rkRace then
     Bars(Format(Tr('UI_PT_UP_TO'), [Thousands(Party.Round.Target)]), [fShown[0], fShown[1]], Party.Round.Target)
+  else if Party.Round.Kind = rkClosest then
+  begin
+    // the number sits at four fifths of the bars: who goes past it sees it at once
+    Bars(Format(Tr('UI_PT_AIM'), [Thousands(Party.Round.Target)]), [fShown[0], fShown[1]], Round(Party.Round.Target * 1.25));
+    Box(UIW / 2 - BAR_W / 2 + BAR_W * 0.8 - 3, 130, 6, 52, 3, RGB(GOLDEN));
+  end
   else if (Party.Round.Twist = twBackup) and (Left = 0) then
   begin
     // how loud the record still sings along: a bar that empties with every good line

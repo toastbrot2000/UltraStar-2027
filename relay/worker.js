@@ -1,0 +1,350 @@
+// Part of an unofficial fork of UltraStar Deluxe, written in December 2026 by
+// Claude (Anthropic's AI) under the direction of the fork's owner, see docs/CHANGES.md.
+// GPL-2.0-or-later, WITHOUT ANY WARRANTY, see LICENSE.
+
+// Relay for "phone as remote": lets phones outside the home network reach the
+// game. The game connects out to this relay and fetches the phones' questions;
+// nothing in the home network has to be opened. See README.md.
+//
+// /game/open             the game opens a room (needs the token)
+// /game/<room>/next      the game hands in answers and waits for questions
+// /game/<room>/close     the game is done
+// /r/<room>/...          the phones; everything is passed to the game
+
+const ROOM = /^[0-9a-f]{16}$/;
+const WAIT_MS = 20000;        // a question of the game waits this long
+const ANSWER_MS = 10000;      // a phone waits this long for the game
+const GONE_MS = 40000;        // no question of the game for so long: offline
+const IDLE_MS = 15 * 60000;   // the room closes when the game is quiet so long
+const MAX_BODY = 2048;
+const MAX_QUEUE = 200;
+const MAX_QUEUE_COVERS = 80; // pictures of all phones together: the rest stays free for the state and the commands
+const MAX_PATH = 300;
+// questions from one address at the same time; guests in one Wi-Fi share it
+const MAX_EACH = 16;          // the page's own questions
+const MAX_EACH_COVERS = 40;   // pictures, a list asks for many at once
+const MAX_CALLS = 20;         // questions the game gets in one round
+const MAX_PICTURES = 4;       // of them pictures
+
+const PAGE_POLICY = "default-src 'none'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
+  "script-src 'unsafe-inline'; style-src 'unsafe-inline'; manifest-src 'none'; base-uri 'none'; " +
+  "form-action 'none'; frame-ancestors 'none'";
+
+function json(data, status = 200) {
+  return new Response(JSON.stringify(data), {
+    status,
+    headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+  });
+}
+
+function plain(status) {
+  return new Response(null, { status });
+}
+
+function note(title, text, status) {
+  const html = '<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
+    '<title>UltraStar 2027</title><body style="margin:0;min-height:100vh;display:grid;place-items:center;' +
+    'background:#0b0b10;color:#fff;font:18px/1.5 system-ui,sans-serif;text-align:center;padding:24px">' +
+    '<div><h1 style="font-size:26px;margin:0 0 8px">' + title + '</h1><p style="opacity:.75;margin:0">' + text + '</p></div>';
+  return new Response(html, {
+    status,
+    headers: {
+      'Content-Type': 'text/html; charset=utf-8',
+      'Cache-Control': 'no-store',
+      'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'",
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+    },
+  });
+}
+
+function randomHex(bytes) {
+  const b = crypto.getRandomValues(new Uint8Array(bytes));
+  return Array.from(b, (x) => x.toString(16).padStart(2, '0')).join('');
+}
+
+async function sameText(a, b) {
+  const enc = new TextEncoder();
+  const x = enc.encode(a);
+  const y = enc.encode(b);
+  if (x.byteLength !== y.byteLength) return false;
+  return crypto.subtle.timingSafeEqual(x, y);
+}
+
+function fromBase64(text) {
+  const bin = atob(text || '');
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+// who asks, for the limits: an IPv4 address, or the /64 network of an IPv6
+// address, as one phone can change the rest of it at will
+function phoneOf(address) {
+  if (!address.includes(':')) return address;
+  let [head, tail = ''] = address.toLowerCase().split('::');
+  const a = head ? head.split(':') : [];
+  const b = tail ? tail.split(':') : [];
+  const full = address.includes('::') ? [...a, ...Array(Math.max(0, 8 - a.length - b.length)).fill('0'), ...b] : a;
+  return full.slice(0, 4).map((x) => x.padStart(4, '0')).join(':') + '::/64';
+}
+
+// the body of a phone's question, null when it is larger than allowed
+async function readSmall(request) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const parts = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > MAX_BODY) {
+      reader.cancel();
+      return null;
+    }
+    parts.push(value);
+  }
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.byteLength;
+  }
+  return new TextDecoder().decode(all);
+}
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const parts = url.pathname.split('/');
+
+    if (parts[1] === 'game') {
+      if (request.method !== 'POST') return plain(405);
+      const given = request.headers.get('Authorization') || '';
+      if (!env.GAME_TOKEN || env.GAME_TOKEN.length < 32 || !(await sameText(given, 'Bearer ' + env.GAME_TOKEN))) {
+        return plain(401);
+      }
+      if (parts.length === 3 && parts[2] === 'open') {
+        const room = randomHex(8);
+        const answer = await env.ROOMS.get(env.ROOMS.idFromName(room)).fetch('https://room/open', { method: 'POST' });
+        if (!answer.ok) return plain(500);
+        return json({ room });
+      }
+      if (parts.length !== 4 || !ROOM.test(parts[2]) || (parts[3] !== 'next' && parts[3] !== 'close')) return plain(404);
+      return env.ROOMS.get(env.ROOMS.idFromName(parts[2])).fetch('https://room/' + parts[3], {
+        method: 'POST',
+        body: request.body,
+      });
+    }
+
+    if (parts[1] === 'r' && ROOM.test(parts[2] || '')) {
+      if (parts.length === 3) return Response.redirect(url.origin + '/r/' + parts[2] + '/', 308);
+      if (request.method !== 'GET' && request.method !== 'POST') return plain(405);
+      const inner = '/' + parts.slice(3).join('/') + url.search;
+      if (inner.length > MAX_PATH) return plain(404);
+      if (request.method === 'POST') {
+        // a length is required: bodies without one could be of any size
+        const length = Number(request.headers.get('Content-Length'));
+        if (!Number.isInteger(length) || length < 0 || length > MAX_BODY) return plain(413);
+      }
+      const page = inner === '/' || inner === '/index.html';
+      const answer = await env.ROOMS.get(env.ROOMS.idFromName(parts[2])).fetch('https://room/phone', {
+        method: request.method,
+        headers: {
+          'X-Path': inner,
+          'X-Key': (request.headers.get('X-Key') || '').slice(0, 64),
+          'X-Who': phoneOf(request.headers.get('CF-Connecting-IP') || ''),
+        },
+        body: request.method === 'POST' ? request.body : undefined,
+      });
+      if (page && answer.status === 410) {
+        return note('Dieser Code gilt nicht mehr', 'Scanne den Code am Fernseher noch einmal. / This code has ended, scan the one on the TV again.', 410);
+      }
+      if (page && answer.status === 503) {
+        return note('Das Spiel ist gerade nicht da', 'Läuft es noch? Versuch es gleich noch einmal. / The game is not reachable right now.', 503);
+      }
+      return answer;
+    }
+
+    return plain(404);
+  },
+};
+
+// One room per evening: the game's open question, the phones' questions and
+// the answers on their way back. Everything lives in memory only.
+export class Room {
+  constructor(state) {
+    this.state = state;
+    this.open = undefined;
+    this.queue = [];
+    this.waiting = new Map();   // id of a phone's question -> resolve
+    this.pictures = 0;          // of them pictures
+    this.next = 1;
+    this.game = null;           // resolve of the game's waiting question
+    this.lastGame = 0;
+    this.open_ = new Map();     // phone address -> questions not answered yet
+  }
+
+  async isOpen() {
+    if (this.open === undefined) this.open = (await this.state.storage.get('open')) || 0;
+    return this.open > 0;
+  }
+
+  async fetch(request) {
+    const what = new URL(request.url).pathname;
+    if (what === '/open') {
+      this.open = Date.now();
+      this.lastGame = this.open;
+      await this.state.storage.put('open', this.open);
+      await this.state.storage.setAlarm(Date.now() + IDLE_MS);
+      return json({ ok: true });
+    }
+    if (!(await this.isOpen())) {
+      // the page shows "expired" for a missing key
+      if (what === '/phone' && (request.headers.get('X-Path') || '').startsWith('/api/')) return json({ error: 'key' }, 403);
+      return plain(410);
+    }
+    if (what === '/next') return this.fromGame(request);
+    if (what === '/close') {
+      await this.shut();
+      return json({ ok: true });
+    }
+    if (what === '/phone') return this.fromPhone(request);
+    return plain(404);
+  }
+
+  async alarm() {
+    if (Date.now() - this.lastGame >= IDLE_MS) await this.shut();
+    else await this.state.storage.setAlarm(Date.now() + IDLE_MS);
+  }
+
+  async shut() {
+    this.open = 0;
+    await this.state.storage.deleteAlarm();
+    await this.state.storage.deleteAll();
+    for (const done of this.waiting.values()) done(null);
+    this.waiting.clear();
+    this.queue = [];
+    if (this.game) this.game();
+    this.game = null;
+  }
+
+  async fromGame(request) {
+    let data;
+    try {
+      data = await request.json();
+    } catch {
+      return plain(400);
+    }
+    this.lastGame = Date.now();
+    for (const reply of Array.isArray(data.replies) ? data.replies : []) {
+      const done = this.waiting.get(reply.id);
+      if (done) {
+        this.waiting.delete(reply.id);
+        done(reply);
+      }
+    }
+    if (this.queue.length === 0) {
+      // only one question of the game waits at a time
+      if (this.game) this.game();
+      let mine;
+      await new Promise((resolve) => {
+        const timer = setTimeout(resolve, WAIT_MS);
+        mine = () => {
+          clearTimeout(timer);
+          resolve();
+        };
+        this.game = mine;
+      });
+      // a newer question of the game may wait by now
+      if (this.game === mine) this.game = null;
+      this.lastGame = Date.now();
+    }
+    if (!this.open) return plain(410);
+    // pictures are big: a few each round, so that a round is quick and the page never waits long
+    let n = 0;
+    while (n < this.queue.length && n < MAX_CALLS && !this.queue[n].url.startsWith('/api/cover/')) n++;
+    return json({ calls: this.queue.splice(0, Math.min(this.queue.length, MAX_CALLS, n + MAX_PICTURES)) });
+  }
+
+  async fromPhone(request) {
+    if (Date.now() - this.lastGame > GONE_MS && !this.game) return json({ error: 'offline' }, 503);
+    const who = (request.headers.get('X-Who') || '').slice(0, 64);
+    const picture = (request.headers.get('X-Path') || '').startsWith('/api/cover/');
+    if (this.queue.length >= MAX_QUEUE || this.waiting.size >= 2 * MAX_QUEUE) return plain(429);
+    if (picture && this.pictures >= MAX_QUEUE_COVERS) return plain(429);
+    const slot = who + (picture ? '#c' : '#a');
+    if ((this.open_.get(slot) || 0) >= (picture ? MAX_EACH_COVERS : MAX_EACH)) return plain(429);
+    // the slot is taken before anything waits, so the limits hold
+    this.open_.set(slot, (this.open_.get(slot) || 0) + 1);
+    try {
+      let body = '';
+      if (request.method === 'POST') {
+        body = await readSmall(request);
+        if (body === null) return plain(413);
+        if (this.queue.length >= MAX_QUEUE) return plain(429);
+      }
+      if (picture) this.pictures++;
+      try {
+        return await this.pass(request, who, body, picture);
+      } finally {
+        if (picture) this.pictures--;
+      }
+    } finally {
+      const left = (this.open_.get(slot) || 1) - 1;
+      if (left > 0) this.open_.set(slot, left);
+      else this.open_.delete(slot);
+    }
+  }
+
+  async pass(request, who, body, picture) {
+    const id = this.next++;
+    const call = {
+      id,
+      method: request.method,
+      url: request.headers.get('X-Path') || '/',
+      key: request.headers.get('X-Key') || '',
+      who,
+      body,
+    };
+    // pictures wait behind everything else: the state and the commands go first
+    if (picture) this.queue.push(call);
+    else {
+      const at = this.queue.findIndex((c) => c.url.startsWith('/api/cover/'));
+      if (at < 0) this.queue.push(call);
+      else this.queue.splice(at, 0, call);
+    }
+    const reply = await new Promise((resolve) => {
+      const timer = setTimeout(() => {
+        this.waiting.delete(id);
+        resolve(null);
+      }, ANSWER_MS);
+      this.waiting.set(id, (r) => {
+        clearTimeout(timer);
+        resolve(r);
+      });
+      if (this.game) this.game();
+    });
+    if (!reply) {
+      // not fetched yet: take it back, the game must not answer it later
+      this.queue = this.queue.filter((c) => c.id !== id);
+      return json({ error: 'offline' }, 504);
+    }
+    const status = Number.isInteger(reply.code) && reply.code >= 200 && reply.code <= 599 ? reply.code : 502;
+    const headers = new Headers({
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
+      'Cache-Control': reply.cache > 0 ? 'private, max-age=' + Math.min(reply.cache, 86400) : 'no-store',
+    });
+    if (typeof reply.kind === 'string' && /^[a-z]+\/[a-z0-9.+-]+(; charset=utf-8)?$/.test(reply.kind)) headers.set('Content-Type', reply.kind);
+    if (reply.page) headers.set('Content-Security-Policy', PAGE_POLICY);
+    let data;
+    try {
+      data = fromBase64(reply.b64);
+    } catch {
+      return plain(502);
+    }
+    return new Response(status === 204 || status === 304 ? null : data, { status, headers });
+  }
+}

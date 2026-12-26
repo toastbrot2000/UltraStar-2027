@@ -157,17 +157,34 @@ IfFileExists $INSTDIR\swscale-9.dll 0 +2
 Delete "$INSTDIR\swscale-9.dll"
 IfFileExists $INSTDIR\lua54.dll 0 +2
 Delete "$INSTDIR\lua54.dll"
+IfFileExists $INSTDIR\lua55.dll 0 +2
+Delete "$INSTDIR\lua55.dll"
+IfFileExists $INSTDIR\libopencv_core4130.dll 0 +2
+Delete "$INSTDIR\libopencv_core4130.dll"
+IfFileExists $INSTDIR\libopencv_imgcodecs4130.dll 0 +2
+Delete "$INSTDIR\libopencv_imgcodecs4130.dll"
+IfFileExists $INSTDIR\libopencv_imgproc4130.dll 0 +2
+Delete "$INSTDIR\libopencv_imgproc4130.dll"
+IfFileExists $INSTDIR\libopencv_videoio4130.dll 0 +2
+Delete "$INSTDIR\libopencv_videoio4130.dll"
+IfFileExists $INSTDIR\opencvwrapper.dll 0 +2
+Delete "$INSTDIR\opencvwrapper.dll"
+IfFileExists $INSTDIR\projectM-4.dll 0 +2
+Delete "$INSTDIR\projectM-4.dll"
+IfFileExists $INSTDIR\libstdc++-6.dll 0 +2
+Delete "$INSTDIR\libstdc++-6.dll"
+IfFileExists $INSTDIR\LuaCommands.odt 0 +2
+Delete "$INSTDIR\LuaCommands.odt"
 
 RMDir /r "$INSTDIR\Themes"
 RMDir /r "$INSTDIR\Skins"
 RMDir /r "$INSTDIR\Plugins"
 RMDir /r "$INSTDIR\Languages"
 RMDir /r "$INSTDIR\Webs"
+RMDir /r "$INSTDIR\Visuals"
 
 ; Create Directories:
 
-CreateDirectory $INSTDIR\plugins
-CreateDirectory $INSTDIR\covers
 CreateDirectory $INSTDIR\songs
 CreateDirectory $INSTDIR\avatars
 
@@ -188,19 +205,17 @@ ${If} $UseAppData == true
   SetShellVarContext all
 ${EndIf}
 
-; themes, languages, sounds, fonts, visuals dir
+; languages, sounds, fonts, ... dir
 
 SetOutPath "$INSTDIR"
 
-File /r /x .git /x .gitignore ..\game\covers
-File /r /x .git /x .gitignore ..\game\themes
 File /r /x .git /x .gitignore ..\game\languages
 File /r /x .git /x .gitignore ..\game\sounds
 File /r /x .git /x .gitignore ..\game\fonts
 File /r /x .git /x .gitignore ..\game\resources
-File /r /x .git /x .gitignore ..\game\visuals
-File /r /x .git /x .gitignore ..\game\webs
 File /r /x .git /x .gitignore ..\game\avatars
+File /r /x .git /x .gitignore ..\game\ui
+File /r /x .git /x .gitignore ..\game\companion
 
 ; Root dir:
 
@@ -208,7 +223,6 @@ File .\dependencies\dll\*.dll
 
 ;File ..\ChangeLog.txt
 ;File ..\ChangeLog.GERMAN.txt
-File ..\game\LuaCommands.odt
 File ..\README.md
 File .\dependencies\documents\license.txt
 File .\dependencies\documents\thirdparty\*
@@ -216,19 +230,5 @@ File .\dependencies\documents\documentation.pdf
 
 File ..\game\${exe}.exe
 File .\dist\${exeupdate}.exe
-
-; Covers dir:
-
-SetOutPath "$INSTDIR\covers"
-
-IfFileExists $INSTDIR\covers\covers.ini +2 0
-File ..\game\covers\covers.ini
-File ..\game\covers\NoCover.jpg
-File "..\game\covers\*.*"
-
-; Plugins dir:
-
-SetOutPath "$INSTDIR\plugins\"
-File "..\game\plugins\*.*"
 
 SetOutPath "$INSTDIR"

@@ -46,15 +46,10 @@ deps+=('sqlite,https://sqlite.org/2026/sqlite-autoconf-3530100.tar.gz,83e6b2020a
 deps+=('freetype,https://download-mirror.savannah.gnu.org/releases/freetype/freetype-2.14.3.tar.xz,36bc4f1cc413335368ee656c42afca65c5a3987e8768cc28cf11ba775e785a5f')
 deps+=('dav1d,https://downloads.videolan.org/pub/videolan/dav1d/1.5.4/dav1d-1.5.4.tar.xz,686616b7c69eb88d44459391ab25cac13b6647a3b288835c5784e71c1514a5c5')
 deps+=('ffmpeg,https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz,8c3850283eb25fa026482078a04051e0be17347b09ef81a0849bec15a96e002e')
-deps+=('lua,https://www.lua.org/ftp/lua-5.5.1.tar.gz,1c4b4068d67061f2a2231ad2b5422e77acea1487ea9890f6320af614f4373dce')
 deps+=('libjpeg-turbo,https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.2.0/libjpeg-turbo-3.2.0.tar.gz,6f30092cef9fb839779646608f4ee14ae3cbac989c47fa05e841b0841f09878e')
 deps+=('libpng,https://download.sourceforge.net/libpng/libpng-1.6.58.tar.xz,28eb403f51f0f7405249132cecfe82ea5c0ef97f1b32c5a65828814ae0d34775')
 deps+=('libwebp,https://storage.googleapis.com/downloads.webmproject.org/releases/webp/libwebp-1.6.0.tar.gz,e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c4564')
 deps+=('libtiff,https://download.osgeo.org/libtiff/tiff-4.7.1.tar.xz,b92017489bdc1db3a4c97191aa4b75366673cb746de0dce5d7a749d5954681ba')
-PROJECTM_VERSION=4.1.6
-deps+=('projectm',https://github.com/projectM-visualizer/projectm/archive/4d2849333b63235a6af4d1f02508a97529d96dc7.tar.gz,218e1e5042ae4caaf7b17497722e9a04b4844444a6e2844f58ddce0c805043ea)
-deps+=('projectm-eval,https://github.com/projectM-visualizer/projectm-eval/archive/refs/tags/v1.0.6.tar.gz,d663f7fc2c6962e29d5f3977f22c9a988e01638911e0efabea6b7ed4dcb0a8ce')
-deps+=('opencv,https://github.com/opencv/opencv/archive/refs/tags/4.13.0.tar.gz,1d40ca017ea51c533cf9fd5cbde5b5fe7ae248291ddf2af99d4c17cf8e13017d')
 
 # DLL Names
 ffmpeg_DLLs="avcodec avformat avutil swresample swscale"
@@ -65,11 +60,8 @@ libjpeg_turbo_DLLs=libjpeg
 libwebp_DLLs="libwebp libsharpyuv"
 SDL2_DLLs=SDL2
 SDL2_image_DLLs=SDL2_image
-lua_DLLs=lua
 sqlite_DLLs=libsqlite3-0:sqlite3
 freetype_DLLs=libfreetype
-opencv_DLLs="libopencv_core libopencv_imgcodecs libopencv_imgproc libopencv_videoio"
-projectm_DLLs=libprojectM-4:projectM-4
 
 clean_prefix() {
 	tput setaf 2 && tput bold
@@ -286,125 +278,6 @@ task_ffmpeg() {
 	copy_msys2_dlls "$ffmpeg_DLLs"
 }
 
-task_lua() {
-	start_build lua Lua || return 0
-	eval `make pc | grep ^version=`
-	IFS=. read -r lua_major lua_minor lua_patch <<< "$version"
-	gcc $CFLAGS -DLUA_BUILD_AS_DLL -c src/*.c
-	rm lua.o luac.o
-	gcc -shared -o $PREFIX/bin/lua$lua_major$lua_minor.dll *.o -Wl,--out-implib,$PREFIX/lib/liblua$lua_major$lua_minor.dll.a
-	mkdir -p $PREFIX/lib/pkgconfig
-	make -s INSTALL_TOP="$PREFIX" pc > "$PREFIX/lib/pkgconfig/lua$lua_major.$lua_minor.pc"
-	cp src/lua.h src/luaconf.h $PREFIX/include
-	echo -e "Name: Lua
-Description: An Extensible Language
-Version: ${version}
-Requires:
-Libs: -L\${libdir} -llua$lua_major$lua_minor
-Cflags: -I\${includedir}
-" >> "$PREFIX/lib/pkgconfig/lua$lua_major.$lua_minor.pc"
-	rm *.o
-	copy_msys2_dlls "$lua_DLLs"
-}
-
-task_opencv() {
-	start_build opencv OpenCV || return 0
-	# Note: OpenCV does not support CMake build type None
-	cmake -S . -B build \
-		"${CMAKE_DEFAULT_OPTIONS[@]}" \
-		-DCMAKE_BUILD_TYPE=Release \
-		-DWITH_QT=OFF \
-		-DWITH_OPENGL=ON \
-		-DWITH_FFMPEG=OFF \
-		-DWITH_GSTREAMER=OFF \
-		-DWITH_GTK=OFF \
-		-DWITH_VIDEOINPUT=ON \
-		-DWITH_XINE=OFF \
-		-DWITH_LAPACK=OFF \
-		-DWITH_EIGEN=OFF \
-		-DWITH_OPENBLAS=OFF \
-		-DWITH_IPP=OFF \
-		-DBUILD_opencv_apps=OFF \
-		-DBUILD_opencv_calib3d=OFF \
-		-DBUILD_opencv_dnn=OFF \
-		-DBUILD_DOCS=OFF \
-		-DBUILD_EXAMPLES=OFF \
-		-DBUILD_opencv_features2d=OFF \
-		-DBUILD_opencv_flann=OFF \
-		-DBUILD_opencv_gapi=OFF \
-		-DBUILD_opencv_highgui=OFF \
-		-DBUILD_opencv_java_bindings_generator=OFF \
-		-DBUILD_opencv_ml=OFF \
-		-DBUILD_opencv_objdetect=OFF \
-		-DBUILD_opencv_photo=OFF \
-		-DBUILD_opencv_python2=OFF \
-		-DBUILD_opencv_python_bindings_generator=OFF \
-		-DBUILD_opencv_python_tests=OFF \
-		-DBUILD_PACKAGE=OFF \
-		-DBUILD_PERF_TESTS=OFF \
-		-DBUILD_opencv_stitching=OFF \
-		-DBUILD_TESTS=OFF \
-		-DBUILD_opencv_ts=OFF \
-		-DBUILD_opencv_video=OFF \
-		-DBUILD_WITH_DEBUG_INFO=OFF \
-		-DBUILD_FAT_JAVA_LIB=OFF \
-		-DCV_TRACE=OFF \
-		-DBUILD_ZLIB=OFF \
-		-DBUILD_TIFF=OFF \
-		-DBUILD_JASPER=OFF \
-		-DBUILD_JPEG=OFF \
-		-DBUILD_WEBP=OFF \
-		-DBUILD_PROTOBUF=OFF \
-		-DBUILD_PNG=OFF \
-		-DBUILD_OPENEXR=OFF \
-		-DWITH_JPEG=ON \
-		-DWITH_PNG=OFF \
-		-DWITH_AVIF=OFF \
-		-DWITH_TIFF=OFF \
-		-DWITH_WEBP=OFF \
-		-DWITH_JASPER=OFF \
-		-DWITH_OPENJPEG=OFF \
-		-DWITH_OPENEXR=OFF \
-		-DWITH_PROTOBUF=OFF \
-		-DWITH_ZLIB=OFF \
-		-DWITH_ADE=OFF \
-		-DWITH_QUIRC=OFF \
-		-DWITH_GDAL=OFF \
-		-DWITH_GDCM=OFF \
-		-DWITH_IMGCODEC_HDR=OFF \
-		-DWITH_IMGCODEC_SUNRASTER=OFF \
-		-DWITH_IMGCODEC_PXM=OFF \
-		-DWITH_IMGCODEC_PFM=OFF \
-		-DCMAKE_VERBOSE=ON \
-		-DOPENCV_GENERATE_PKGCONFIG=ON \
-		-DOPENCV_BIN_INSTALL_PATH=bin \
-		-DOPENCV_LIB_INSTALL_PATH=lib \
-		-DOPENCV_CONFIG_INSTALL_PATH=lib/cmake/OpenCV
-	cmake --build build --target install --parallel
-	rm -rf build
-	copy_msys2_dlls "$opencv_DLLs"
-}
-
-task_projectm() {
-	start_build projectm ProjectM || return 0
-	cp -r $root/deps/projectm-eval/ $root/deps/projectm/vendor
-	cmake -S . -B build \
-		"${CMAKE_DEFAULT_OPTIONS[@]}" \
-		-DENABLE_PLAYLIST=OFF
-	cmake --build build --target install --parallel
-	echo -e "prefix=$PREFIX
-libdir=\${prefix}/lib
-includedir=\${prefix}/include
-Name: ProjectM
-Description: projectM Music Visualizer
-Version: $PROJECTM_VERSION
-Libs: -L\${libdir} -lprojectM-4
-Cflags: -I\${includedir}
-" > $PREFIX/lib/pkgconfig/projectM-4.pc
-	rm -rf build
-	copy_msys2_dlls "$projectm_DLLs"
-}
-
 add_dll() {
 	local dll="$1"
 	local base=
@@ -436,7 +309,7 @@ add_dll() {
 
 task_install() {
 	rm -f $DLL_DIR/*.debug $DLL_DIR/*.dll
-	for i in $ffmpeg_DLLs $dav1d_DLLs $libjpeg_turbo_DLLs $libpng_DLLs $libtiff_DLLs $libwebp_DLLs $SDL2_DLLs $SDL2_image_DLLs $lua_DLLs $sqlite_DLLs $freetype_DLLs $projectm_DLLs $opencv_DLLs; do
+	for i in $ffmpeg_DLLs $dav1d_DLLs $libjpeg_turbo_DLLs $libpng_DLLs $libtiff_DLLs $libwebp_DLLs $SDL2_DLLs $SDL2_image_DLLs $sqlite_DLLs $freetype_DLLs; do
 		add_dll "$i"
 	done
 	for i in $PREFIX/bin/msys2/*.dll; do
@@ -552,13 +425,7 @@ if [ "$1" == "all_deps" ]; then
 	echo
 	task_ffmpeg
 	echo
-	task_lua
-	echo
 	task_freetype
-	echo
-	task_opencv
-	echo
-	task_projectm
 	echo
 
 	touch "$PREFIX/built_libs"

@@ -1,0 +1,35 @@
+What is inside this installer
+=============================
+
+UltraStar 2027 is an unofficial fork of UltraStar Deluxe and free software
+under the GNU General Public License, version 2 or later (LICENSE.txt), without
+any warranty. Authors of the original: COPYRIGHT.txt.
+Source code of this version: the page where you got this installer.
+
+Installed with the game, in the folder "licenses":
+
+  SDL2, SDL2_image                zlib license
+  FFmpeg 9.0.2 (av*.dll, sw*.dll) LGPL 3 or later; unchanged source:
+                                  https://ffmpeg.org/releases/ffmpeg-9.0.2.tar.xz
+  dav1d                           BSD 2-clause
+  FreeType                        FreeType License
+  SQLite                          public domain
+  libjpeg-turbo                   IJG and BSD licenses (README.ijg)
+  libpng, zlib, libtiff, libwebp  their own permissive licenses
+  GCC runtime (libgcc)            GPL 3 with the GCC Runtime Library Exception
+  winpthreads (mingw-w64)         MIT and BSD
+  Fonts Archivo and Noto Sans     SIL Open Font License 1.1 (in the folder fonts)
+  Pictures and sounds             see ASSETS.md
+
+The exact versions of the libraries and where their source code is:
+dists/windows/tasks.sh in the source code of the game.
+
+
+What is NOT inside
+==================
+
+If you tick the box, the installer loads three free songs from the collection of
+the UltraStar project, github.com/UltraStar-Deluxe/songs. They have Creative
+Commons licenses, see license.txt in the folder of each song.
+
+No songs, lyrics or videos are part of this installer.

@@ -13,6 +13,8 @@
  RMDir /r "$INSTDIR\sounds"
  RMDir /r "$INSTDIR\webs"
  RMDir /r "$INSTDIR\soundfonts"
+ RMDir /r "$INSTDIR\ui"
+ RMDir /r "$INSTDIR\companion"
 
 ; Delete remaining files
  Delete "$INSTDIR\${exe}.exe"

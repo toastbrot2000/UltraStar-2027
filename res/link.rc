@@ -2,3 +2,29 @@
 #define RT_MANIFEST           24
 MANIFEST_RESOURCE_ID    RT_MANIFEST  "..\\res\\ultrastardx.exe.manifest"
 MAINICON                ICON         "..\\icons\\ultrastardx.ico"
+
+// what Windows shows in the properties; the version is FORK_VERSION, installer/wizard/build.sh checks that
+1 VERSIONINFO
+FILEVERSION 1,0,0,0
+PRODUCTVERSION 1,0,0,0
+FILEOS 0x40004L
+FILETYPE 0x1L
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040904B0"
+    BEGIN
+      VALUE "FileDescription", "UltraStar 2027"
+      VALUE "ProductName", "UltraStar 2027"
+      VALUE "CompanyName", "UltraStar 2027 (unofficial fork)"
+      VALUE "LegalCopyright", "UltraStar Deluxe authors and contributors, GPL-2.0-or-later"
+      VALUE "OriginalFilename", "ultrastardx.exe"
+      VALUE "FileVersion", "1.0.0"
+      VALUE "ProductVersion", "1.0.0"
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x409, 1200
+  END
+END

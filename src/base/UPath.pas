@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -136,7 +137,6 @@ type
      * Returns the most common line ending (CRLF, LF or CR) of the loaded data,
      * CRLF on a tie, or '' if there is none.
      *}
-    function DetectLineBreak(): RawByteString;
   end;
 
   {**
@@ -1060,6 +1060,9 @@ end;
 
 constructor TBinaryFileStream.Create(const FileName: IPath; Mode: word);
 begin
+  // without this a song is missing when another program reads its file at the same moment
+  if Mode = fmOpenRead then
+    Mode := fmOpenRead or fmShareDenyNone;
   inherited Create(FileName.ToNative(), Mode);
 end;
 
@@ -1191,46 +1194,6 @@ begin
   begin
     Result := '';
   end;
-end;
-
-function TMemTextFileStream.DetectLineBreak(): RawByteString;
-var
-  TextPtr: PAnsiChar;
-  Pos, DataSize: int64;
-  CountCRLF, CountLF, CountCR: int64;
-begin
-  TextPtr := PAnsiChar(fStream.Memory);
-  DataSize := fStream.Size;
-  CountCRLF := 0;
-  CountLF := 0;
-  CountCR := 0;
-
-  Pos := 0;
-  while (Pos < DataSize) do
-  begin
-    if (TextPtr[Pos] = #13) then
-    begin
-      if (Pos+1 < DataSize) and (TextPtr[Pos+1] = #10) then
-      begin
-        Inc(CountCRLF);
-        Inc(Pos);
-      end
-      else
-        Inc(CountCR);
-    end
-    else if (TextPtr[Pos] = #10) then
-      Inc(CountLF);
-    Inc(Pos);
-  end;
-
-  if (CountLF > CountCRLF) and (CountLF >= CountCR) then
-    Result := AnsiString(#10)
-  else if (CountCR > CountCRLF) and (CountCR > CountLF) then
-    Result := AnsiString(#13)
-  else if (CountCRLF > 0) then
-    Result := AnsiString(#13#10)
-  else
-    Result := '';
 end;
 
 function TMemTextFileStream.ReadString(): RawByteString;

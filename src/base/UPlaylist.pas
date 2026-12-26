@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -44,7 +45,7 @@ type
   TPlaylistItem = record
     Artist: UTF8String;
     Title:  UTF8String;
-    SongID: Integer;
+    SongID: Integer; // in CatSongs, -1 = not there
   end;
 
   APlaylistItem = array of TPlaylistItem;
@@ -54,7 +55,6 @@ type
     Filename: IPath;
     Items:    APlaylistItem;
     FixedOrder: Boolean;
-    LastRead: LongInt;
   end;
 
   APlaylist = array of TPlaylist;
@@ -63,44 +63,26 @@ type
   //TPlaylistManager - Class for Managing Playlists (Loading, Displaying, Saving)
   //----------
   TPlaylistManager = class
-    private
-      SongOrderDirty: Boolean;
-      function  FindSongIndexByNames(const Artist, Title: UTF8String): Integer;
-      procedure MoveSongIndex(const OldIndex, NewIndex: Integer);
-      procedure ApplyPlaylistOrder(Index: Cardinal);
-      procedure ReindexAllPlaylists;
-
     public
-      Mode:         TSongMode;     //Current Playlist Mode for SongScreen
-      CurPlayList:  Integer;
 
       Playlists:    APlaylist;
+      SaveFailed: boolean; // the last one could not be written
 
       constructor Create;
       procedure   LoadPlayLists;
       function    LoadPlayList(Index: Cardinal; const Filename: IPath): Boolean;
-      function    ReloadPlayList(Index: Cardinal): Boolean;
       procedure   SavePlayList(Index: Cardinal);
 
-      procedure   RestoreSongOrder;
       procedure   SongListReloaded;
-      procedure   SetPlayList(Index: Integer; SongID: Integer = -1);
-      procedure   UnsetPlaylist;
 
       function    AddPlaylist(const Name: UTF8String): Cardinal;
       procedure   DelPlaylist(const Index: Cardinal);
 
-      procedure   AddItem(const SongID: Cardinal; const iPlaylist: Integer = -1);
-      procedure   DelItem(const iItem: Cardinal; const iPlaylist: Integer = -1);
+      procedure   AddItem(const SongID: Cardinal; const iPlaylist: Integer);
+      procedure   RemoveItem(Item, Playlist: integer); // an empty playlist stays
 
-      procedure   GetNames(var PLNames: array of UTF8String);
-      function    GetIndexbySongID(const SongID: Cardinal; const iPlaylist: Integer = -1): Integer;
+      function    GetIndexbySongID(const SongID: Cardinal; const iPlaylist: Integer): Integer;
     end;
-
-    {Modes:
-      0: Standard Mode
-      1: Category Mode
-      2: PlayList Mode}
 
   var
     PlayListMan:  TPlaylistManager;
@@ -112,10 +94,7 @@ uses
   SysUtils,
   USongs,
   ULog,
-  UMain,
   UFilesystem,
-  UGraphic,
-  UThemes,
   UUnicodeUtils;
 
 //----------
@@ -124,9 +103,7 @@ uses
 constructor TPlayListManager.Create;
 begin
   inherited;
-  SongOrderDirty := False;
   LoadPlayLists;
-  CurPlayList := -1;
 end;
 
 //----------
@@ -211,7 +188,6 @@ begin
   Playlists[Index].Filename := Filename;
   Playlists[Index].Name := '';
   Playlists[Index].FixedOrder := False;
-  Playlists[Index].LastRead := FileAge(Filename.ToNative);
 
   //Read Until End of File
   while TextStream.ReadLine(Line) do
@@ -239,17 +215,14 @@ begin
         else
         begin
           SongID := FindSong(Trim(copy(Line, 1, PosDelimiter - 1)), Trim(copy(Line, PosDelimiter + 1, Length(Line) - PosDelimiter)));
-          if (SongID <> -1) then
-          begin
-            Len := Length(PlayLists[Index].Items);
-            SetLength(PlayLists[Index].Items, Len + 1);
-
-            PlayLists[Index].Items[Len].SongID := SongID;
-
-            PlayLists[Index].Items[Len].Artist := Trim(copy(Line, 1, PosDelimiter - 1));
-            PlayLists[Index].Items[Len].Title  := Trim(copy(Line, PosDelimiter + 1, Length(Line) - PosDelimiter));
-          end
-          else Log.LogError('Could not find Song in Playlist: ' + PlayLists[Index].Filename.ToNative + ', ' + Line);
+          // a song that is not there keeps its line, the folder may come back
+          Len := Length(PlayLists[Index].Items);
+          SetLength(PlayLists[Index].Items, Len + 1);
+          PlayLists[Index].Items[Len].SongID := SongID;
+          PlayLists[Index].Items[Len].Artist := Trim(copy(Line, 1, PosDelimiter - 1));
+          PlayLists[Index].Items[Len].Title  := Trim(copy(Line, PosDelimiter + 1, Length(Line) - PosDelimiter));
+          if SongID < 0 then
+            Log.LogError('Could not find Song in Playlist: ' + PlayLists[Index].Filename.ToNative + ', ' + Line);
         end;
       end;
     end;
@@ -265,224 +238,74 @@ begin
   TextStream.Free;
 end;
 
-//----------
-//ReloadPlayList - Reload a Playlist in the Array
-//----------
-function TPlayListManager.ReloadPlayList(Index: Cardinal): Boolean;
-var
-  PlaylistFile: IPath;
-begin
-  if (Int(Index) > High(PlayLists)) then
-  begin
-    Result := False;
-    Exit;
-  end;
-
-  PlaylistFile := PlaylistPath.Append(Playlists[Index].Filename);
-  if not FileExists(PlaylistFile.ToNative) or (FileAge(PlaylistFile.ToNative) <= Playlists[Index].LastRead) then
-  begin
-    Result := false;
-    Exit;
-  end;
-
-  SetLength(PlayLists[Index].Items, 0);
-
-  Result := LoadPlayList(Index, PlayLists[Index].Filename);
-end;
-
 {**
  * Saves the specified Playlist
  *}
 procedure   TPlayListManager.SavePlayList(Index: Cardinal);
 var
   TextStream: TTextFileStream;
-  PlaylistFile: IPath;
+  PlaylistFile, NewFile: IPath;
   I: Integer;
 begin
   PlaylistFile := PlaylistPath.Append(Playlists[Index].Filename);
 
+  SaveFailed := true;
   // cannot update read-only file
   if PlaylistFile.IsFile() and PlaylistFile.IsReadOnly() then
     Exit;
 
-  // open file for rewriting
-  TextStream := TMemTextFileStream.Create(PlaylistFile, fmCreate);
   try
-    // Write version (not nessecary but helpful)
-    TextStream.WriteLine('######################################');
-    TextStream.WriteLine('#Ultrastar Deluxe Playlist Format v1.0');
-    TextStream.WriteLine(Format('#Playlist %s with %d Songs.',
-                         [ Playlists[Index].Name, Length(Playlists[Index].Items) ]));
-    TextStream.WriteLine('######################################');
+    // a full disk must not cost the old list, so the new one is written beside it
+    NewFile := PlaylistFile.SetExtension('.tmp');
+    TextStream := TMemTextFileStream.Create(NewFile, fmCreate);
+    try
+      // Write version (not nessecary but helpful)
+      TextStream.WriteLine('######################################');
+      TextStream.WriteLine('#Ultrastar Deluxe Playlist Format v1.0');
+      TextStream.WriteLine(Format('#Playlist %s with %d Songs.',
+                           [ Playlists[Index].Name, Length(Playlists[Index].Items) ]));
+      TextStream.WriteLine('######################################');
 
-    // Write name information
-    TextStream.WriteLine('#Name: ' + Playlists[Index].Name);
-    // Write playlist order information
-    if Playlists[Index].FixedOrder then
-      TextStream.WriteLine('#FixedOrder: On')
-    else
-      TextStream.WriteLine('#FixedOrder: Off');
+      // Write name information
+      TextStream.WriteLine('#Name: ' + Playlists[Index].Name);
+      // Write playlist order information
+      if Playlists[Index].FixedOrder then
+        TextStream.WriteLine('#FixedOrder: On')
+      else
+        TextStream.WriteLine('#FixedOrder: Off');
 
-    // Write song information
-    TextStream.WriteLine('#Songs:');
+      // Write song information
+      TextStream.WriteLine('#Songs:');
 
-    for I := 0 to high(Playlists[Index].Items) do
-    begin
-      TextStream.WriteLine(Playlists[Index].Items[I].Artist + ' : ' + Playlists[Index].Items[I].Title);
+      for I := 0 to high(Playlists[Index].Items) do
+      begin
+        TextStream.WriteLine(Playlists[Index].Items[I].Artist + ' : ' + Playlists[Index].Items[I].Title);
+      end;
+    finally
+      TextStream.Free; // writes the file
     end;
+    if PlaylistFile.IsFile() then
+      PlaylistFile.DeleteFile();
+    SaveFailed := not NewFile.Rename(PlaylistFile);
   except
-    Log.LogError('Could not write Playlistfile "' + Playlists[Index].Name + '"');
+    on E: Exception do
+      Log.LogError('Could not write Playlistfile "' + Playlists[Index].Name + '": ' + E.Message);
   end;
-  TextStream.Free;
 end;
 
-{**
- * Display a Playlist in CatSongs
- *}
-procedure TPlayListManager.SetPlayList(Index: Integer; SongID: Integer = -1);
+
+// what a file may be called on every system; the list keeps its real name inside
+function FileNameFor(const Name: UTF8String): UTF8String;
 var
-  I, SongIdx, TargetSongID, RandomVisibleIndex, VisibleCount: Integer;
+  I: integer;
 begin
-  if (Index < 0) or (Index > High(PlayLists)) then
-    exit;
-
-  RestoreSongOrder;
-
-  if Playlists[Index].FixedOrder then
-    ApplyPlaylistOrder(Index)
-  else
-    SongOrderDirty := False;
-
-  ScreenSong.SyncCoversToSongs;
-
-  //Hide all Songs
-  for I := 0 to high(CatSongs.Song) do
-     CatSongs.Song[I].Visible := False;
-
-  //Show Songs in PL
-  for I := 0 to high(PlayLists[Index].Items) do
-  begin
-    SongIdx := PlayLists[Index].Items[I].SongID;
-    if (SongIdx >= 0) and (SongIdx <= High(CatSongs.Song)) then
-      CatSongs.Song[SongIdx].Visible := True
-    else
-      Log.LogError('Playlist entry has invalid SongID after reordering: ' + Playlists[Index].Items[I].Artist + ' - ' + Playlists[Index].Items[I].Title);
-  end;
-
-  CatSongs.ResetVisibleIndexCache;
-
-  if ScreenSong.ListMinLine > 0 then
-  begin
-    I := CatSongs.VisibleSongs - Theme.Song.ListCover.Rows;
-    if I < 0 then
-      I := 0;
-    if ScreenSong.ListMinLine > I then
-      ScreenSong.ListMinLine := I;
-  end;
-
-  if Assigned(ScreenSong) then
-    ScreenSong.FilterDuetsInPartyMode; // in party mode
-
-  //Set CatSongsMode + Playlist Mode
-  CatSongs.CatNumShow := -3;
-  Mode := smPlayList;
-
-  //Set CurPlaylist
-  CurPlaylist := Index;
-
-  //Show Cat in Topleft:
-  // Append order status to the displayed playlist name
-  if Playlists[Index].FixedOrder then
-    ScreenSong.ShowCatTLCustom(Format(Theme.Playlist.CatText,[Playlists[Index].Name + '  [Fixed Order: On]']))
-  else
-    ScreenSong.ShowCatTLCustom(Format(Theme.Playlist.CatText,[Playlists[Index].Name + '  [Fixed Order: Off]']));
-
-  ScreenSong.ResetRandomSongState;
-
-  // Fix SongSelection and keep the viewport aligned with the selected song.
-  TargetSongID := -1;
-  if (SongID <> -1) then
-  begin
-    for I := 0 to high(PlayLists[Index].Items) do
-    begin
-      if (PlayLists[Index].Items[I].SongID = SongID) then
-      begin
-        TargetSongID := SongID;
-        Break;
-      end;
-    end;
-  end;
-
-  if (TargetSongID = -1) and not Playlists[Index].FixedOrder and (CatSongs.VisibleSongs > 0) then
-  begin
-    RandomVisibleIndex := Random(CatSongs.VisibleSongs);
-    VisibleCount := 0;
-
-    for I := 0 to High(CatSongs.Song) do
-    begin
-      if CatSongs.Song[I].Visible then
-      begin
-        if (VisibleCount = RandomVisibleIndex) then
-        begin
-          TargetSongID := I;
-          Break;
-        end;
-        Inc(VisibleCount);
-      end;
-    end;
-  end;
-
-  if (TargetSongID = -1) then
-  begin
-    for I := 0 to high(PlayLists[Index].Items) do
-    begin
-      SongIdx := PlayLists[Index].Items[I].SongID;
-      if (SongIdx >= 0) and (SongIdx <= High(CatSongs.Song)) and CatSongs.Song[SongIdx].Visible then
-      begin
-        TargetSongID := SongIdx;
-        Break;
-      end;
-    end;
-  end;
-
-  if (TargetSongID = -1) then
-  begin
-    ScreenSong.Interaction := 0;
-    case TSongMenuMode(Ini.SongMenu) of
-      smChessboard:
-        ScreenSong.ChessboardMinLine := 0;
-      smList:
-        ScreenSong.ListMinLine := 0;
-    end;
-  end
-  else
-  begin
-    case TSongMenuMode(Ini.SongMenu) of
-      smRoulette,
-      smChessboard,
-      smList:
-        ScreenSong.SkipTo(CatSongs.VisibleIndex(TargetSongID), TargetSongID, CatSongs.VisibleSongs);
-    else
-      begin
-        ScreenSong.Interaction := TargetSongID;
-        ScreenSong.FixSelected;
-      end;
-    end;
-  end;
-
-  if (TargetSongID = -1) then
-    ScreenSong.FixSelected;
-
-  //Play correct Music
-  //ScreenSong.ChangeMusic;
-end;
-
-{**
- * Unset Playlist for CatSongs
- *}
-procedure TPlayListManager.UnsetPlayList;
-begin
-  CurPlayList := -1; // no playlist selected
+  Result := Name;
+  for I := 1 to Length(Result) do
+    if Result[I] in [#0..#31, '\', '/', ':', '*', '?', '"', '<', '>', '|'] then
+      Result[I] := '_';
+  Result := Trim(Result);
+  if (Result = '') or (Result[1] = '.') then
+    Result := '_' + Result;
 end;
 
 //----------
@@ -509,11 +332,11 @@ begin
   SetLength(Playlists[Result].Items, 0);
 
   I := 1;
-  PlaylistFile := PlaylistPath.Append(Name + '.upl');
+  PlaylistFile := PlaylistPath.Append(FileNameFor(Name) + '.upl');
   while (PlaylistFile.Exists) do
   begin
     Inc(I);
-    PlaylistFile := PlaylistPath.Append(Name + InttoStr(I) + '.upl');
+    PlaylistFile := PlaylistPath.Append(FileNameFor(Name) + InttoStr(I) + '.upl');
   end;
   Playlists[Result].Filename := PlaylistFile.GetName;
 
@@ -549,19 +372,7 @@ begin
     PlayLists[I] := PlayLists[I+1];
 
   //Delete last Playlist
-  SetLength (Playlists, High(Playlists));
-
-  //If Playlist is Displayed atm
-  //-> Display Songs
-  if (CatSongs.CatNumShow = -3) and (Index = CurPlaylist) then
-  begin
-    ScreenSong.UnloadCover(ScreenSong.Interaction);
-    ScreenSong.HideCatTL;
-    CatSongs.SetFilter('', fltAll);
-    ScreenSong.Interaction := 0;
-    ScreenSong.FixSelected;
-    ScreenSong.ChangeMusic;
-  end;
+  SetLength(Playlists, High(Playlists));
 end;
 
 //----------
@@ -572,14 +383,12 @@ var
   P: Cardinal;
   Len: Cardinal;
 begin
-  if iPlaylist = -1 then
-    P := CurPlaylist
-  else if (iPlaylist >= 0) AND (iPlaylist <= high(Playlists)) then
+  if (iPlaylist >= 0) AND (iPlaylist <= high(Playlists)) then
     P := iPlaylist
   else
     exit;
 
-  if (Int(SongID) <= High(CatSongs.Song)) AND (NOT CatSongs.Song[SongID].Main) then
+  if (Int(SongID) <= High(CatSongs.Song)) then
   begin
     Len := Length(Playlists[P].Items);
     SetLength(Playlists[P].Items, Len + 1);
@@ -591,65 +400,17 @@ begin
     //Save Changes
     SavePlayList(P);
 
-    //Correct Display when Editing current Playlist
-    if (CatSongs.CatNumShow = -3) and (P = CurPlaylist) then
-      SetPlaylist(P);
   end;
 end;
 
-//----------
-//DelItem - Deletes an Item from a specific Playlist
-//----------
-Procedure   TPlayListManager.DelItem(const iItem: Cardinal; const iPlaylist: Integer);
+procedure TPlayListManager.RemoveItem(Item, Playlist: integer);
 var
-  I: Integer;
-  P: Cardinal;
+  I: integer;
 begin
-  if iPlaylist = -1 then
-    P := CurPlaylist
-  else if (iPlaylist >= 0) AND (iPlaylist <= high(Playlists)) then
-    P := iPlaylist
-  else
-    exit;
-
-  if (Int(iItem) <= high(Playlists[P].Items)) then
-  begin
-    //Move all entrys behind deleted one to Front
-    For I := iItem to High(Playlists[P].Items) - 1 do
-      Playlists[P].Items[I] := Playlists[P].Items[I + 1];
-
-    //Delete Last Entry
-    SetLength(PlayLists[P].Items, Length(PlayLists[P].Items) - 1);
-
-    //Save Changes
-    SavePlayList(P);
-  end;
-
-  //Delete Playlist if Last Song is deleted
-  if (Length(PlayLists[P].Items) = 0) then
-  begin
-    DelPlaylist(P);
-  end
-  //Correct Display when Editing current Playlist
-  else if (CatSongs.CatNumShow = -3) and (P = CurPlaylist) then
-    SetPlaylist(P);
-end;
-
-//----------
-//GetNames - Writes Playlist Names in a Array
-//----------
-procedure TPlayListManager.GetNames(var PLNames: array of UTF8String);
-var
-  I: Integer;
-  Len: Integer;
-begin
-  Len := High(Playlists);
-  
-  if (Length(PLNames) <> Len + 1) then
-    exit;
-
-  For I := 0 to Len do
-    PLNames[I] := Playlists[I].Name;
+  for I := Item to High(Playlists[Playlist].Items) - 1 do
+    Playlists[Playlist].Items[I] := Playlists[Playlist].Items[I + 1];
+  SetLength(Playlists[Playlist].Items, Length(Playlists[Playlist].Items) - 1);
+  SavePlayList(Playlist);
 end;
 
 //----------
@@ -662,9 +423,7 @@ var
 begin
   Result := -1;
 
-  if iPlaylist = -1 then
-    P := CurPlaylist
-  else if (iPlaylist >= 0) AND (iPlaylist <= high(Playlists)) then
+  if (iPlaylist >= 0) AND (iPlaylist <= high(Playlists)) then
     P := iPlaylist
   else
     exit;
@@ -679,113 +438,16 @@ begin
   end;
 end;
 
-function TPlayListManager.FindSongIndexByNames(const Artist, Title: UTF8String): Integer;
-var
-  I: Integer;
-begin
-  Result := -1;
-
-  for I := Low(CatSongs.Song) to High(CatSongs.Song) do
-  begin
-    if CatSongs.Song[I].Main then
-      Continue;
-
-    if (CatSongs.Song[I].Artist = Artist) and (CatSongs.Song[I].Title = Title) then
-    begin
-      Result := I;
-      Exit;
-    end;
-  end;
-end;
-
-procedure TPlayListManager.MoveSongIndex(const OldIndex, NewIndex: Integer);
-var
-  SongRef: TSong;
-  I: Integer;
-begin
-  if (OldIndex < 0) or (OldIndex > High(CatSongs.Song)) or
-     (NewIndex < 0) or (NewIndex > High(CatSongs.Song)) or
-     (OldIndex = NewIndex) then
-    Exit;
-
-  SongRef := CatSongs.Song[OldIndex];
-
-  if OldIndex > NewIndex then
-  begin
-    for I := OldIndex downto NewIndex + 1 do
-      CatSongs.Song[I] := CatSongs.Song[I-1];
-  end
-  else
-  begin
-    for I := OldIndex to NewIndex - 1 do
-      CatSongs.Song[I] := CatSongs.Song[I+1];
-  end;
-
-  CatSongs.Song[NewIndex] := SongRef;
-end;
-
-procedure TPlayListManager.ReindexAllPlaylists;
-var
-  P, I, NewIndex: Integer;
-begin
-  for P := 0 to High(Playlists) do
-  begin
-    for I := 0 to High(Playlists[P].Items) do
-    begin
-      NewIndex := FindSongIndexByNames(Playlists[P].Items[I].Artist,
-                                       Playlists[P].Items[I].Title);
-      if NewIndex = -1 then
-        Log.LogError('Could not reindex playlist entry: ' + Playlists[P].Items[I].Artist + ' - ' + Playlists[P].Items[I].Title);
-      Playlists[P].Items[I].SongID := NewIndex;
-    end;
-  end;
-end;
-
-procedure TPlayListManager.ApplyPlaylistOrder(Index: Cardinal);
-var
-  I, SongIdx: Integer;
-begin
-  if (Index > High(Playlists)) then
-    Exit;
-
-  if Length(Playlists[Index].Items) = 0 then
-    Exit;
-
-  for I := High(Playlists[Index].Items) downto 0 do
-  begin
-    SongIdx := FindSongIndexByNames(Playlists[Index].Items[I].Artist,
-                                    Playlists[Index].Items[I].Title);
-    if SongIdx <> -1 then
-      MoveSongIndex(SongIdx, 0);
-  end;
-
-  ReindexAllPlaylists;
-  SongOrderDirty := True;
-end;
-
 procedure TPlayListManager.SongListReloaded;
 var
   I: Integer;
 begin
-  // CatSongs was rebuilt in its default order
-  SongOrderDirty := False;
 
   for I := 0 to High(Playlists) do
   begin
     SetLength(Playlists[I].Items, 0);
     LoadPlayList(I, Playlists[I].Filename);
   end;
-end;
-
-procedure TPlayListManager.RestoreSongOrder;
-begin
-  if not SongOrderDirty then
-    Exit;
-
-  CatSongs.Refresh;
-  ScreenSong.SyncCoversToSongs;
-  ReindexAllPlaylists;
-  SongOrderDirty := False;
 end;
 
 end.

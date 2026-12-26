@@ -74,10 +74,6 @@ function IsPunctuationChar(ch: UCS4Char): boolean; overload;
 function IsControlChar(ch: WideChar): boolean; overload;
 function IsControlChar(ch: UCS4Char): boolean; overload;
 
-function IsPrintableChar(ch: WideChar): boolean; overload;
-function IsPrintableChar(ch: UCS4Char): boolean; overload;
-function IsPrintableChar(ch: UTF8String):boolean; overload;
-
 {**
  * Checks if the given string is a valid UTF-8 string.
  * If an ANSI encoded string (with char codes >= 128) is passed, the
@@ -109,11 +105,6 @@ function UTF8ToUCS4String(const str: UTF8String): UCS4String;
 function UCS4ToUTF8String(const str: UCS4String): UTF8String; overload;
 function UCS4ToUTF8String(ch: UCS4Char): UTF8String; overload;
 function UCS4ToUTF8String(ch: UTF8String): UTF8String; overload;
-
-{**
- * Returns the number of characters (not bytes) in string str.
- *}
-function LengthUTF8(const str: UTF8String): integer;
 
 {**
  * Returns the length of an UCS4String. Note that Length(UCS4String) returns
@@ -152,11 +143,6 @@ function UCS4CharToString(ch: UCS4Char): UCS4String;
  * @seealso System.Pos()
  *}
 function UTF8Pos(const substr: UTF8String; const str: UTF8String): Integer;
-
-{**
- * Copies a segment of str starting with Index (1-based) with Count characters (not bytes).
- *}
-function UTF8Copy(const str: UTF8String; Index: Integer = 1; Count: Integer = -1): UTF8String;
 
 {**
  * Copies a segment of str starting with Index (0-based) with Count characters.
@@ -302,21 +288,6 @@ begin
   Result := IsControlChar(WideChar(Ord(ch)));
 end;
 
-function IsPrintableChar(ch: WideChar): boolean;
-begin
-  Result := not IsControlChar(ch);
-end;
-
-function IsPrintableChar(ch: UCS4Char): boolean;
-begin
-  Result := IsPrintableChar(WideChar(Ord(ch)));
-end;
-
-function IsPrintableChar(ch: UTF8String):boolean;
-begin
-  Result := ((Length(ch)=1) and (IsPrintableChar(ch[1])));
-end;
-
 function NextCharUTF8(var StrPtr: PAnsiChar; out Ch: UCS4Char): boolean;
 
   // find the most significant zero bit (Result: [7..-1])
@@ -439,11 +410,6 @@ begin
   Result := ch;
 end;
 
-function LengthUTF8(const str: UTF8String): integer;
-begin
-  Result := LengthUCS4(UTF8ToUCS4String(str));
-end;
-
 function LengthUCS4(const str: UCS4String): integer;
 begin
   Result := High(str);
@@ -507,11 +473,6 @@ end;
 function UTF8Pos(const substr: UTF8String; const str: UTF8String): Integer;
 begin
   Result := Pos(substr, str);
-end;
-
-function UTF8Copy(const str: UTF8String; Index: Integer; Count: Integer): UTF8String;
-begin
-  Result := UCS4ToUTF8String(UCS4Copy(UTF8ToUCS4String(str), Index-1, Count));
 end;
 
 function UCS4Copy(const str: UCS4String; Index: Integer; Count: Integer): UCS4String;

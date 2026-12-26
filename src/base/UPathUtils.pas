@@ -43,20 +43,11 @@ var
   SoundPath:        IPath;
   SongPaths:        IInterfaceList;
   LogPath:          IPath;
-  ThemePaths:       IInterfaceList;
   ScreenshotsPath:  IPath;
-  CoverPaths:       IInterfaceList;
   LanguagesPath:    IPath;
-  PluginPaths:      IInterfaceList;
   FontPaths:        IInterfaceList;
   ResourcesPath:    IPath;
   PlaylistPath:     IPath;
-  WebsitePaths:     IInterfaceList;
-  WebScoresPath:    IPath;
-  AvatarsPaths:     IInterfaceList;
-  {$IFDEF UseProjectM}
-  VisualsPaths:     IInterfaceList;
-  {$ENDIF}
 
 function FindPath(out PathResult: IPath; const RequestedPath: IPath; NeedsWritePermission: boolean): boolean;
 function FindPaths(out PathList: IInterfaceList; const Prefixes: IInterfaceList; Suffix: string): boolean;
@@ -75,6 +66,7 @@ uses
 procedure AddSpecialPath(var PathList: IInterfaceList; const Path: IPath; CreateMissing: boolean);
 var
   Index: integer;
+  First: integer;
   PathAbs, PathTmp: IPath;
   OldPath, OldPathAbs, OldPathTmp: IPath;
 begin
@@ -110,34 +102,35 @@ begin
 
     // check if the new directory is a sub-directory of a previously added one.
     // This is also true, if both paths point to the same directories.
-    if (OldPathAbs.IsChildOf(PathAbs, false) or OldPathAbs.Equals(PathAbs)) then
+    if (PathAbs.IsChildOf(OldPathAbs, false) or OldPathAbs.Equals(PathAbs)) then
     begin
       // ignore the new path
       Log.LogInfo('Path "'+ PathAbs.ToNative +'" is already added, ignoring duplicate', 'UPathUtils.AddSpecialPath');
       Exit;
     end;
+  end;
 
-    // check if a previously added directory is a sub-directory of the new one.
-    if (PathAbs.IsChildOf(OldPathAbs, false)) then
+  // the new one takes the place of all its sub-directories, or every song in them would be there twice
+  First := PathList.Count;
+  for Index := PathList.Count - 1 downto 0 do
+  begin
+    OldPath := PathList[Index] as IPath;
+    OldPathTmp := OldPath.GetAbsolutePath();
+    OldPathAbs := OldPathTmp.AppendPathDelim();
+    if OldPathAbs.IsChildOf(PathAbs, false) then
     begin
-      // replace the old with the new one.
-      PathList[Index] := PathAbs;
-      Exit;
+      PathList.Delete(Index);
+      First := Index;
     end;
   end;
 
-  PathList.Add(PathAbs);
+  PathList.Insert(First, PathAbs);
   Log.LogInfo('Path "'+ PathAbs.ToNative +'" added', 'UPathUtils.AddSpecialPath');
 end;
 
 procedure AddSongPath(const Path: IPath; CreateMissing: boolean);
 begin
   AddSpecialPath(SongPaths, Path, CreateMissing);
-end;
-
-procedure AddCoverPath(const Path: IPath);
-begin
-  AddSpecialPath(CoverPaths, Path, true);
 end;
 
 (**
@@ -197,16 +190,9 @@ begin
   ModifiableAssetPaths := Platform.GetModifiableAssetPaths;
 
   FindPath(SoundPath,     SharedPath.Append('sounds'),    false);
-  FindPaths(ThemePaths, ModifiableAssetPaths, 'themes');
   FindPath(LanguagesPath, SharedPath.Append('languages'), false);
-  FindPaths(PluginPaths, ModifiableAssetPaths, 'plugins');
   FindPaths(FontPaths, ModifiableAssetPaths, 'fonts');
   FindPath(ResourcesPath, SharedPath.Append('resources'), false);
-  FindPaths(WebsitePaths, Platform.GetWebsitePaths, 'webs');
-  FindPaths(AvatarsPaths, ModifiableAssetPaths, 'avatars');
-  {$IFDEF UseProjectM}
-  FindPaths(VisualsPaths, ModifiableAssetPaths, Path('visuals').Append('projectM').ToUTF8());
-  {$ENDIF}
 
   // Playlists are not shared as we need one directory to write too
   FindPath(PlaylistPath, UserPath.Append('playlists'), true);
@@ -218,7 +204,6 @@ begin
   end;
 
   // Add song paths
-  AddSongPath(Params.SongPath);
 {$IF Defined(DARWIN)}
   AddSongPath(Platform.GetMusicPath);
   AddSongPath(UserPath.Append('songs'));
@@ -227,9 +212,6 @@ begin
   AddSongPath(UserPath.Append('songs'));
 {$IFEND}
 
-  // Add category cover paths
-  AddCoverPath(SharedPath.Append('covers'));
-  AddCoverPath(UserPath.Append('covers'));
 end;
 
 end.

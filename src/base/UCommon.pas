@@ -69,15 +69,11 @@ const
  *}
 function SplitString(const Str: string; MaxCount: integer = 0; Separators: TSysCharSet = SepWhitespace; RemoveEmpty: boolean = true): TStringDynArray;
 
-function SplitStringToIntArray(const S: string): TArray<Cardinal>;
 function MergeIntArrayToString(const A: TArray<Cardinal>): string;
 
 function StringDeleteFromArray(var InArray: TIntegerDynArray; const InIndex: integer): Boolean; overload;
 function StringDeleteFromArray(var InStrings: TStringDynArray; const InIndex: integer): Boolean; overload;
 function StringDeleteFromArray(var InStrings: TUTF8StringDynArray; const InIndex: integer): Boolean; overload;
-
-type
-  TPianoKeyArray = array of Cardinal;
 
 type
   TRGB = record
@@ -137,23 +133,6 @@ uses
   {$ENDIF}
   UMain,
   UUnicodeUtils;
-
-function SplitStringToIntArray(const S: string): TArray<Cardinal>;
-var
-  StrList: TStringList;
-  I: Integer;
-begin
-  Result := nil;
-  StrList := TStringList.Create;
-  try
-    StrList.CommaText := S;
-    SetLength(Result, StrList.Count);
-    for I := 0 to StrList.Count - 1 do
-      Result[I] := StrToInt(StrList[I]);
-  finally
-    StrList.Free;
-  end;
-end;
 
 function MergeIntArrayToString(const A: TArray<Cardinal>): string;
 var
@@ -281,7 +260,7 @@ function setlocale(category: integer; locale: pchar): pchar; cdecl; external 'c'
 // Unfortunately, LC_NUMERIC is set by this call too.
 // It defines the decimal-separator and other country-specific numeric settings.
 // This parameter is used by the C string-to-float parsing functions atof() and strtod().
-// After changing LC_NUMERIC some external C-based libs (like projectM) are not
+// After changing LC_NUMERIC some external C-based libs are not
 // able to parse strings correctly
 // (e.g. in Germany "0.9" is not recognized as a valid number anymore but "0,9" is).
 // So we reset the numeric settings to the default ('C').
@@ -290,8 +269,6 @@ function setlocale(category: integer; locale: pchar): pchar; cdecl; external 'c'
 // TODO:
 // - Check if this is needed in macOS (at least the locale is set in cwstring)
 // - Find out which libs are concerned by this problem.
-//   If only projectM is concerned by this problem set and restore the numeric locale
-//   for each call to projectM instead of changing it globally.
 procedure SetDefaultNumericLocale();
 begin
   {$IF Defined(LINUX) or Defined(FreeBSD)}
@@ -317,7 +294,7 @@ end;
  * Many libs operating with floating-point values rely heavily on the C-specific
  * behaviour. So using them in delphi is a ticking time-bomb because sooner or
  * later they will crash because of an FPE (this problem occurs massively
- * in OpenGL-based libs like projectM). In contrast to this no error will occur
+ * in OpenGL-based libs). In contrast to this no error will occur
  * if the lib is linked to a C-program.
  *
  * Further info on FPUs:
@@ -518,6 +495,8 @@ var Flags: cardinal;
 var Flags: UInt32;
 {$ENDIF}
 begin
+  if SysUtils.GetEnvironmentVariable('USDX_HIDDEN') <> '' then // test scripts, the text is in the log
+    Exit;
 {$IF Defined(MSWINDOWS)}
   case msgType of
     mtInfo:  Flags := MB_ICONINFORMATION or MB_OK;

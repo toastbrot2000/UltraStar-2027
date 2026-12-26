@@ -51,7 +51,6 @@ uses
   {$IFDEF DARWIN}
     cthreads,
   {$ENDIF}
-  UCatCovers,
   UFilesystem,
   ULog,
   UPath,
@@ -63,12 +62,9 @@ uses
   UMusic; // for TLines
 
 const
-  DEFAULT_RESOLUTION = 4; // default beat grid resolution
   MIN_BPM = 1.0; // minimum allowed BPM to avoid divide-by-zero
 type
 
-  TSingMode = ( smNormal, smPartyClassic, smPartyFree, smPartyTournament, smJukebox, smPlaylistRandom , smMedley );
-  TSongMode = ( smAll, smCategory, smPlaylist);
 
   TMedleySource = ( msNone, msCalculated, msTag );
 
@@ -195,10 +191,6 @@ type
     // these are used when sorting is enabled
     Visible:    boolean; // false if hidden, true if visible
     Main:       boolean; // false for songs, true for category buttons
-    OrderNum:   integer; // has a number of category for category buttons and songs
-    OrderTyp:   integer; // type of sorting for this button (0=name)
-    CatNumber:  integer; // Count of Songs in Category for Cats and Number of Song in Category for Songs
-    VisibleIndex: integer;
 
     Base:       array[0..1] of integer;
     Rel:        array[0..1] of integer;
@@ -221,24 +213,6 @@ type
     function    MD5SongFile(SongFileR: TTextFileStream): string;
   end;
 
-  TSongOptions = class
-    public
-      VideoRatioAspect:        integer;
-      VideoWidth :             integer;
-      VideoHeight:             integer;
-      LyricPosition:           integer;
-      LyricAlpha:              integer;
-      LyricSingFillColor:      string;
-      LyricActualFillColor:    string;
-      LyricNextFillColor:      string;
-      LyricSingOutlineColor:   string;
-      LyricActualOutlineColor: string;
-      LyricNextOutlineColor:   string;
-
-      constructor Create(RatioAspect, Width, Height, Position, Alpha: integer;
-                SingFillColor, ActualFillColor, NextFillColor, SingOutlineColor, ActualOutlineColor, NextOutlineColor: string);
-  end;
-
 implementation
 
 uses
@@ -252,25 +226,6 @@ uses
 const
   DEFAULT_FADE_IN_TIME = 8;   // for medley fade-in
   DEFAULT_FADE_OUT_TIME = 2;  // for medley fade-out
-
-constructor TSongOptions.Create(RatioAspect, Width, Height, Position, Alpha: integer;
-                SingFillColor, ActualFillColor, NextFillColor, SingOutlineColor, ActualOutlineColor, NextOutlineColor: string);
-begin
-  inherited Create();
-
-  VideoRatioAspect := RatioAspect;
-  VideoWidth := Width;
-  VideoHeight := Height;
-  LyricPosition := Position;
-  LyricAlpha := Alpha;
-  LyricSingFillColor := SingFillColor;
-  LyricActualFillColor := ActualFillColor;
-  LyricNextFillColor := NextFillColor;
-  LyricSingOutlineColor := SingOutlineColor;
-  LyricActualOutlineColor := ActualOutlineColor;
-  LyricNextOutlineColor := NextOutlineColor;
-
-end;
 
 constructor TVersion.Create();
 begin
@@ -772,7 +727,7 @@ begin
           // read notes
           Param1 := ParseLyricIntParam(CurLine, LinePos);
           Param2 := ParseLyricIntParam(CurLine, LinePos);
-          Param3 := ParseLyricIntParam(CurLine, LinePos);
+          Param3 := EnsureRange(ParseLyricIntParam(CurLine, LinePos), -1000, 1000);
           ParamLyric := ParseLyricText(CurLine, LinePos);
 
           //Check for ZeroNote
@@ -792,7 +747,7 @@ begin
             Param0 := 'F';
             Log.LogWarn(
               Format('Note at "%s %d %d %d %s" is before audio start (%.2f < %.2f) or after audio end (%.2f >= %.2f) -> converted to freestyle note',
-              [Param0, Param1, Param2, Param3, ParamLyric, GetTimeFromBeat(Param1, Self), Self.Start, GetTimeFromBeat(Param1 + Param3, Self), AudioLength]),
+              [Param0, Param1, Param2, Param3, ParamLyric, GetTimeFromBeat(Param1, Self), Self.Start, GetTimeFromBeat(Param1 + Param2, Self), AudioLength]),
               'TSong.LoadSong'
             );
           end;
@@ -1254,7 +1209,6 @@ begin
         self.Karaoke := EncFile;
     end;
 
-    // Editor-only direct vocals preview source
     if (TagMapTryGetData('VOCALS', Value)) then
     begin
       RemoveTagsFromTagMap('VOCALS');
@@ -1620,8 +1574,6 @@ begin
     if (Notes[HighNote].Tone < BaseNote) and (Notes[HighNote].NoteType <> ntFreestyle) then
       BaseNote := Notes[HighNote].Tone;
 
-    Notes[HighNote].Color := 1; // default color to 1 for editor
-
     DecodeStringUTF8(LyricS, Notes[HighNote].Text, Encoding);
     Lyric := Lyric + Notes[HighNote].Text;
 
@@ -1708,6 +1660,9 @@ begin
   end;
 
   num_lines := Length(Tracks[0].Lines);
+  // not a song, comparing all of them would take minutes
+  if num_lines > 1000 then
+    Exit;
   SetLength(sentences, num_lines);
 
   //build sentences array

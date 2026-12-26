@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -60,28 +61,9 @@ uses
   UPath,
   UPlaylist,
   USong,
-  UIni,
-  UCatCovers;
+  UIni;
 
 type
-  TSongFilter = (
-    fltAll,
-    fltTitle,
-    fltArtist,
-    fltLanguage,
-    fltEdition,
-    fltGenre,
-    fltYear,
-    fltCreator,
-    fltTags
-  );
-
-  TScore = record
-    Name:   UTF8String;
-    Score:  integer;
-    Length: string;
-  end;
-
   {$IFDEF USE_PSEUDO_THREAD}
   TSongs = class(TPseudoThread)
   {$ELSE}
@@ -98,7 +80,7 @@ type
     function CollectSongFiles: TPathDynArray;
     procedure LoadSongFiles;
     procedure int_LoadSongList;
-    procedure LoadSongFromFile(const FilePath: IPath);
+    function LoadSongFromFile(const FilePath: IPath): TSong;
     procedure UpdateDiscoveryProgress(SongsFound: integer; Force: boolean = false);
     procedure UpdateSongLoadingProgress(Force: boolean = false);
   protected
@@ -115,32 +97,18 @@ type
     procedure Sort(Order: TSortingType);
   end;
 
+  // all songs in the order of Ini.Sorting; playlists and scores know a song by its index
   TCatSongs = class
-    Song:       array of TSong; // array of categories with songs
-
-    Selected:   integer; // selected song index
-    Order:      integer; // order type (0=title)
-    CatNumShow: integer; // Category Number being seen
-    CatCount:   integer; // Number of Categorys
-    LastVisChecked: integer; // The real index of the last song that had its VisibilityIndex updated
-    LastVisIndex:   integer; // The VisibilityIndex of the last song that had this value updated
+    Song:       array of TSong;
+    Selected:   integer;
 
     procedure SortSongs();
-    procedure Refresh;                                      // refreshes arrays by recreating them from Songs array
-    procedure ShowCategory(Index: integer);                 // expands all songs in category
-    procedure ClickCategoryButton(Index: integer);          // uses ShowCategory or ShowCategoryList
-    procedure ShowCategoryList;                             // Hides all Songs And Show the List of all Categorys
-    procedure ResetVisibleIndexCache;
-    function FindNextVisible(SearchFrom: integer): integer; // Find Next visible Song
-    function VisibleSongs: integer;                         // returns number of visible songs (for tabs)
-    function VisibleIndex(Index: integer): integer;         // returns visible song index (skips invisible)
-
-    function SetFilter(FilterStr: UTF8String; Filter: TSongFilter): cardinal;
+    procedure Refresh; // after a change of Songs or of the order
   end;
 
 var
   Songs:    TSongs;    // all songs
-  CatSongs: TCatSongs; // categorized songs
+  CatSongs: TCatSongs; // the same in order
 
 implementation
 
@@ -148,7 +116,6 @@ uses
   StrUtils,
   SDL2,
   UCommandLine,
-  UFiles,
   UGraphic,
   UMain,
   UPathUtils,
@@ -305,15 +272,6 @@ begin
     if assigned(CatSongs) then
       CatSongs.Refresh;
 
-    if assigned(CatCovers) then
-      CatCovers.Load;
-
-    if assigned(ScreenSong)  then
-    begin
-      ScreenSong.GenerateThumbnails();
-      ScreenSong.OnShow; // refresh ScreenSong
-    end;
-
   finally
     Log.LogStatus('Search Complete', 'SongList');
 
@@ -338,7 +296,6 @@ begin
       if Assigned(CatSongs.Song[I]) and CatSongs.Song[I].Main then
         CatSongs.Song[I].Free;
     SetLength(CatSongs.Song, 0);
-    CatSongs.ResetVisibleIndexCache;
   end;
 
   for I := 0 to SongList.Count - 1 do
@@ -349,6 +306,8 @@ begin
   fProcessing := true;
   try
     LoadSongFiles;
+    if Assigned(CatSongs) then
+      CatSongs.Refresh;
   finally
     fProcessing := false;
   end;
@@ -457,18 +416,16 @@ begin
   end;
 end;
 
-procedure TSongs.LoadSongFromFile(const FilePath: IPath);
-var
-  Song: TSong;
+function TSongs.LoadSongFromFile(const FilePath: IPath): TSong;
 begin
-  Song := TSong.Create(FilePath);
+  Result := TSong.Create(FilePath);
 
-  if Song.Analyse(false, false, false, false, 0, Params.CheckSongs) then
-    SongList.Add(Song)
+  if Result.Analyse(false, false, false, false, 0, Params.CheckSongs) then
+    SongList.Add(Result)
   else
   begin
     Log.LogError('AnalyseFile failed for "' + FilePath.ToNative + '".');
-    FreeAndNil(Song);
+    FreeAndNil(Result);
   end;
 end;
 
@@ -652,462 +609,12 @@ end;
 
 procedure TCatSongs.Refresh;
 var
-  SongIndex:   integer;
-  CurSong:     TSong;
-  CatIndex:    integer;    // index of current song in Song
-  Letter:      UCS4Char;   // current letter for sorting using letter
-  CurCategory: UTF8String; // current edition for sorting using edition, genre etc.
-  Order:       integer;    // number used for ordernum
-  LetterTmp:   UCS4Char;
-  CatNumber:   integer;    // Number of Song in Category
-  tmpCategory: UTF8String; //
-  StringIndex: integer;
-  MainArtist:  UTF8String;
-
-  procedure AddCategoryButton(const CategoryName: UTF8String; const cover: IPath = nil);
-  var
-    PrevCatBtnIndex: integer;
-  begin
-    Inc(Order);
-    CatIndex := Length(Song);
-    SetLength(Song, CatIndex+1);
-    Song[CatIndex]          := TSong.Create();
-    Song[CatIndex].Artist   := '[' + CategoryName + ']';
-    Song[CatIndex].Main     := true;
-    Song[CatIndex].OrderTyp := 0;
-    Song[CatIndex].OrderNum := Order;
-    if (cover <> nil) then
-       Song[CatIndex].Cover := cover
-    else
-       Song[CatIndex].Cover := CatCovers.GetCover(TSortingType(Ini.Sorting), CategoryName);
-    Song[CatIndex].Visible  := true;
-
-    // set number of songs in previous category
-    PrevCatBtnIndex := CatIndex - CatNumber - 1;
-    if ((PrevCatBtnIndex >= 0) and Song[PrevCatBtnIndex].Main) then
-      Song[PrevCatBtnIndex].CatNumber := CatNumber;
-
-    CatNumber := 0;
-  end;
-
-begin
-  CatNumShow  := -1;
-
-  SortSongs();
-
-  CurCategory := '';
-  Order       := 0;
-  CatNumber   := 0;
-
-  // Note: do NOT set Letter to ' ', otherwise no category-button will be
-  // created for songs beginning with ' ' if songs of this category exist.
-  // TODO: trim song-properties so ' ' will not occur as first chararcter.
-  Letter      := 0;
-
-  // clear song-list
-  for SongIndex := 0 to Songs.SongList.Count - 1 do
-  begin
-    // free category buttons
-    // Note: do NOT delete songs, they are just references to Songs.SongList entries
-    CurSong := TSong(Songs.SongList[SongIndex]);
-    if (CurSong.Main) then
-      CurSong.Free;
-  end;
-  SetLength(Song, 0);
-
-  for SongIndex := 0 to Songs.SongList.Count - 1 do
-  begin
-    CurSong := TSong(Songs.SongList[SongIndex]);
-    // if tabs are on, add section buttons for each new section
-    if (Ini.Tabs = 1) then
-    begin
-      case (TSortingType(Ini.Sorting)) of
-        sEdition: begin
-          if (CompareText(CurCategory, CurSong.Edition) <> 0) then
-          begin
-            CurCategory := CurSong.Edition;
-
-            // add Category Button
-            AddCategoryButton(CurCategory);
-          end;
-        end;
-
-        sGenre: begin
-          if (CompareText(CurCategory, CurSong.Genre) <> 0) then
-          begin
-            CurCategory := CurSong.Genre;
-            // add Genre Button
-            AddCategoryButton(CurCategory);
-          end;
-        end;
-
-        sLanguage: begin
-          if (CompareText(CurCategory, CurSong.Language) <> 0) then
-          begin
-            CurCategory := CurSong.Language;
-            // add Language Button
-            AddCategoryButton(CurCategory);
-          end
-        end;
-
-        sTitle: begin
-          if (Length(CurSong.Title) >= 1) then
-          begin
-            LetterTmp := UCS4UpperCase(UTF8ToUCS4String(CurSong.Title)[0]);
-            { all numbers and some punctuation chars are put into a
-              category named '#'
-              we can't put the other punctuation chars into this category
-              because they are not in order, so there will be two different
-              categories named '#' }
-            if (LetterTmp in [Ord('!') .. Ord('?')]) then
-              LetterTmp := Ord('#')
-            else
-              LetterTmp := UCS4UpperCase(LetterTmp);
-            if (Letter <> LetterTmp) then
-            begin
-              Letter := LetterTmp;
-              // add a letter Category Button
-              AddCategoryButton(UCS4ToUTF8String(Letter));
-            end;
-          end;
-        end;
-
-        sArtist: begin
-          if (Length(CurSong.Artist) >= 1) then
-          begin
-            LetterTmp := UCS4UpperCase(UTF8ToUCS4String(CurSong.Artist)[0]);
-            { all numbers and some punctuation chars are put into a
-              category named '#'
-              we can't put the other punctuation chars into this category
-              because they are not in order, so there will be two different
-              categories named '#' }
-            if (LetterTmp in [Ord('!') .. Ord('?')]) then
-              LetterTmp := Ord('#')
-            else
-              LetterTmp := UCS4UpperCase(LetterTmp);
-
-            if (Letter <> LetterTmp) then
-            begin
-              Letter := LetterTmp;
-              // add a letter Category Button
-              AddCategoryButton(UCS4ToUTF8String(Letter));
-            end;
-          end;
-        end;
-
-        sFolder: begin
-          if (UTF8CompareText(CurCategory, CurSong.Folder) <> 0) then
-          begin
-            CurCategory := CurSong.Folder;
-            // add folder tab
-            AddCategoryButton(CurCategory);
-          end;
-        end;
-
-        sArtist2: begin
-          { this new sorting puts all songs by the same artist into
-            a single category }
-          //
-          if (UTF8ContainsText(CurSong.Artist, ' feat.')) then
-          begin
-            StringIndex := UTF8Pos(' feat', CurSong.Artist);
-            MainArtist := TrimRight(UTF8Copy(CurSong.Artist, 1, StringIndex-1));
-          end
-          else
-            MainArtist := CurSong.Artist;
-          //
-          if (UTF8CompareText(CurCategory, MainArtist) <> 0) then
-          begin
-            CurCategory := MainArtist;
-            // add folder tab with first song cover
-            AddCategoryButton(CurCategory, CurSong.Path.Append(CurSong.Cover));
-          end;
-        end;
-
-        sYear: begin
-           if (CurSong.Year <> 0) then
-             tmpCategory := IntToStr(CurSong.Year)
-           else
-             tmpCategory := 'Unknown';
-
-           if (tmpCategory <> CurCategory) then
-           begin
-             CurCategory := tmpCategory;
-
-             // add Category Button
-             AddCategoryButton(CurCategory);
-           end;
-         end;
-
-        sYearReversed: begin
-           if (CurSong.Year <> 0) then
-             tmpCategory := IntToStr(CurSong.Year)
-           else
-             tmpCategory := 'Unknown';
-
-           if (tmpCategory <> CurCategory) then
-           begin
-             CurCategory := tmpCategory;
-
-             // add Category Button
-             AddCategoryButton(CurCategory);
-           end;
-         end;
-
-        sDecade: begin
-           if (CurSong.Year <> 0) then
-             tmpCategory := IntToStr(Trunc(CurSong.Year/10)*10) + '-' + IntToStr(Trunc(CurSong.Year/10)*10+9)
-           else
-             tmpCategory := 'Unknown';
-
-           if (tmpCategory <> CurCategory) then
-           begin
-             CurCategory := tmpCategory;
-
-             // add Category Button
-             AddCategoryButton(CurCategory);
-           end;
-        end;
-      end; // case (Ini.Sorting)
-    end; // if (Ini.Tabs = 1)
-
-    CatIndex := Length(Song);
-    SetLength(Song, CatIndex+1);
-
-    Inc(CatNumber); // increase number of songs in category
-
-    // copy reference to current song
-    Song[CatIndex] := CurSong;
-
-    // set song's category info
-    CurSong.OrderNum := Order; // assigns category
-    CurSong.CatNumber := CatNumber;
-
-    if (Ini.Tabs = 0) then
-    begin
-      CurSong.Visible := true;
-    end
-    else if (Ini.Tabs = 1) then
-    begin
-      CurSong.Visible := false;
-    end;
-{
-    if (Ini.Tabs = 1) and (Order = 1) then
-    begin
-      //open first tab
-      CurSong.Visible := true;
-    end;
-    CurSong.Visible := true;
-}
-  end;
-  ResetVisibleIndexCache;
-
-  // set CatNumber of last category
-  if (Ini.TabsAtStartup = 1) and (High(Song) >= 1) then
-  begin
-    // set number of songs in previous category
-    SongIndex := CatIndex - CatNumber;
-    if ((SongIndex >= 0) and Song[SongIndex].Main) then
-      Song[SongIndex].CatNumber := CatNumber;
-  end;
-
-  // update number of categories
-  CatCount := Order;
-end;
-
-procedure TCatSongs.ShowCategory(Index: integer);
-var
-  S: integer; // song
-begin
-  CatNumShow := Index;
-  for S := 0 to high(CatSongs.Song) do
-  begin
-{
-    if (CatSongs.Song[S].OrderNum = Index) and (not CatSongs.Song[S].Main) then
-      CatSongs.Song[S].Visible := true
-    else
-      CatSongs.Song[S].Visible := false;
-}
-//  KMS: This should be the same, but who knows :-)
-    CatSongs.Song[S].Visible := ((CatSongs.Song[S].OrderNum = Index) and (not CatSongs.Song[S].Main));
-  end;
-  ResetVisibleIndexCache;
-end;
-
-procedure TCatSongs.ClickCategoryButton(Index: integer);
-var
-  Num: integer;
-begin
-  Num := CatSongs.Song[Index].OrderNum;
-  if Num <> CatNumShow then
-  begin
-    ShowCategory(Num);
-  end
-  else
-  begin
-    ShowCategoryList;
-  end;
-end;
-
-//Hide Categorys when in Category Hack
-procedure TCatSongs.ShowCategoryList;
-var
-  S: integer;
-begin
-  // Hide All Songs Show All Cats
-  for S := 0 to high(CatSongs.Song) do
-    CatSongs.Song[S].Visible := CatSongs.Song[S].Main;
-  CatSongs.Selected := CatNumShow; //Show last shown Category
-  CatNumShow := -1;
-  ResetVisibleIndexCache;
-end;
-//Hide Categorys when in Category Hack End
-
-procedure TCatSongs.ResetVisibleIndexCache;
-begin
-  LastVisChecked := 0;
-  LastVisIndex := 0;
-
-  if Length(Song) > 0 then
-    Song[0].VisibleIndex := 0;
-end;
-
-// Wrong song selected when tabs on bug
-function TCatSongs.FindNextVisible(SearchFrom:integer): integer;// Find next Visible Song
-var
   I: integer;
 begin
-  Result := -1;
-  I := SearchFrom;
-  while (Result = -1) do
-  begin
-    Inc (I);
-
-    if (I > High(CatSongs.Song)) then
-      I := Low(CatSongs.Song);
-
-    if (I = SearchFrom) then // Make One Round and no song found->quit
-      Break;
-
-    if (CatSongs.Song[I].Visible) then
-      Result := I;
-  end;
+  SortSongs;
+  SetLength(Song, Songs.SongList.Count);
+  for I := 0 to High(Song) do
+    Song[I] := TSong(Songs.SongList[I]);
 end;
-
-// Wrong song selected when tabs on bug End
-
-(**
- * Returns the number of visible songs.
- *)
-function TCatSongs.VisibleSongs: integer;
-begin
-  Result := VisibleIndex(High(Song));
-  if Song[High(Song)].Visible then
-    Inc(Result);
-end;
-
-(**
- * Returns the index of a song in the subset of all visible songs.
- * If all songs are visible, the result will be equal to the Index parameter. 
- *)
-function TCatSongs.VisibleIndex(Index: integer): integer;
-begin
-  while LastVisChecked < Index do
-  begin
-    if Song[LastVisChecked].Visible then
-      Inc(LastVisIndex);
-    Inc(LastVisChecked);
-    Song[LastVisChecked].VisibleIndex := LastVisIndex;
-  end;
-  Result := Song[Index].VisibleIndex;
-end;
-
-function TCatSongs.SetFilter(FilterStr: UTF8String; Filter: TSongFilter): cardinal;
-var
-  I, J:      integer;
-  TmpString: UTF8String;
-  WordArray: array of UTF8String;
-begin
-    if Assigned(PlayListMan) then
-    begin
-      if (Filter = fltAll) and (Trim(FilterStr) = '') then
-        PlayListMan.RestoreSongOrder;
-    end;
-
-  FilterStr := Trim(LowerCase(TransliterateToASCII(FilterStr)));
-
-  if (FilterStr <> '') then
-  begin
-    Result := 0;
-
-    // initialize word array
-    SetLength(WordArray, 1);
-
-    // Copy words to SearchStr
-    I := Pos(' ', FilterStr);
-    while (I <> 0) do
-    begin
-      WordArray[High(WordArray)] := Copy(FilterStr, 1, I-1);
-      SetLength(WordArray, Length(WordArray) + 1);
-
-      FilterStr := TrimLeft(Copy(FilterStr, I+1, Length(FilterStr)-I));
-      I := Pos(' ', FilterStr);
-    end;
-
-    // Copy last word
-    WordArray[High(WordArray)] := FilterStr;
-
-    for I := 0 to High(Song) do
-    begin
-      if not Song[i].Main then
-      begin
-        case Filter of
-          fltAll:
-            TmpString := Song[I].ArtistASCII + ' ' + Song[i].TitleASCII + ' ' + Song[i].LanguageASCII + ' ' + Song[i].EditionASCII + ' ' + Song[i].GenreASCII + ' ' + IntToStr(Song[i].Year) + ' ' + Song[i].CreatorASCII + ' ' + Song[i].TagsASCII; //+ ' ' + Song[i].Folder;
-          fltTitle:
-            TmpString := Song[I].TitleASCII;
-          fltArtist:
-            TmpString := Song[I].ArtistASCII;
-          fltLanguage:
-            TmpString := Song[I].LanguageASCII;
-          fltEdition:
-            TmpString := Song[I].EditionASCII;
-          fltGenre:
-            TmpString := Song[I].GenreASCII;
-          fltYear:
-            TmpString := IntToStr(Song[I].Year);
-          fltCreator:
-            TmpString := Song[I].CreatorASCII;
-          fltTags:
-            TmpString := Song[i].TagsASCII;
-        end;
-        Song[i].Visible := true;
-        // Look for every searched word
-        for J := 0 to High(WordArray) do
-        begin
-          Song[i].Visible := Song[i].Visible and
-                             UTF8ContainsStr(TmpString, WordArray[J])
-        end;
-        if Song[i].Visible then
-          Inc(Result);
-      end
-      else
-        Song[i].Visible := false;
-    end;
-    CatNumShow := -2;
-  end
-  else
-  begin
-    for i := 0 to High(Song) do
-    begin
-      Song[i].Visible := (Ini.Tabs = 1) = Song[i].Main;
-      CatNumShow := -1;
-    end;
-    Result := 0;
-  end;
-  ResetVisibleIndexCache;
-end;
-
-// -----------------------------------------------------------------------------
 
 end.

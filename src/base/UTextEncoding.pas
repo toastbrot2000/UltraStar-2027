@@ -82,11 +82,6 @@ function CheckReplaceUTF8BOM(var Text: RawByteString): boolean;
  *}
 function ParseEncoding(const EncodingStr: AnsiString; Default: TEncoding): TEncoding;
 
-{**
- * Returns the name of an encoding.
- *}
-function EncodingName(Encoding: TEncoding): AnsiString;
-
 implementation
 
 uses
@@ -230,11 +225,6 @@ begin
     end;
   end;
   Result := Default;
-end;
-
-function EncodingName(Encoding: TEncoding): AnsiString;
-begin
-  Result := Encoders[Encoding].GetName();
 end;
 
 {$I ..\\encoding\\Locale.inc}

@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -13,17 +14,13 @@
  * but WITHOUT ANY WARRANTY; without even the implied warranty of
  * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
  * GNU General Public License for more details.
- *
- * You should have received a copy of the GNU General Public License
- * along with this program; see the file COPYING. If not, write to
- * the Free Software Foundation, Inc., 51 Franklin Street, Fifth Floor,
- * Boston, MA 02110-1301, USA.
- *
- * $URL: svn://basisbit@svn.code.sf.net/p/ultrastardx/svn/trunk/src/screens/UScreenMain.pas $
- * $Id: UScreenMain.pas 3128 2015-08-28 01:45:23Z basisbit $
  *}
 
 unit UScreenMain;
+
+{*
+ * Main menu over the video of one of the songs.
+ *}
 
 interface
 
@@ -34,315 +31,294 @@ interface
 {$I switches.inc}
 
 uses
-  UConfig,
-  UDisplay,
-  UFiles,
   UMenu,
-  UMusic,
-  UScreenSong,
   USong,
-  UThemes,
-  MD5,
-  sdl2,
-  SysUtils;
+  UUIScreen;
 
 type
-
-  TScreenMain = class(TMenu)
-  public
-    TextDescription:     integer;
-    TextDescriptionLong: integer;
-
-    constructor Create; override;
-    function ParseInput(PressedKey: Cardinal; CharCode: UCS4Char;
-      PressedDown: boolean): boolean; override;
-    function ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean; override;
-    procedure OnShow; override;
-    procedure SetInteraction(Num: integer); override;
-    function Draw: boolean; override;
+  TScreenMain = class(TUIScreen)
+    private
+      fSel: integer;
+      fUpdating: boolean; // the player waits here for the update
+      fGrow: array[0..5] of single;
+      procedure Choose;
+      procedure GoBy(Dir: integer);
+      procedure Go(Target: PMenu; NeedsSongs: boolean = false);
+    protected
+      procedure Paint; override;
+      procedure Key(K: cardinal); override;
+      procedure Clicked(ID: integer); override;
+      procedure Hovered(ID: integer); override;
+      procedure Wheel(Dir: integer); override;
+      procedure Answered(Tag: integer); override;
+      function BackSong: TSong; override;
+      function WantsPreview: boolean; override;
+    public
+      constructor Create; override;
+      procedure OnShow; override;
+      procedure OnShowFinish; override;
+      procedure OnHide; override;
+      function Draw: boolean; override;
   end;
 
-const
-  ID = 'ID_001';   //for help system
-
-var
-  WantSoftwareRenderingMsg: boolean;
+function RandomVideoSong: TSong; // nil if none was found
 
 implementation
 
 uses
+  UPopup,
+  UVideo,
+  SysUtils,
+  USetups,
+  sdl2,
+  Math,
+  UCanvas,
+  UCommon,
+  UCompanion,
+  UPhone,
+  UUpdate,
+  UDisplay,
   UGraphic,
-  UHelp,
   UIni,
   ULanguage,
-  ULog,
-  UNote,
-  UParty,
+  UMusic,
   URenderer,
-  USkins,
-  USongs,
-  UUnicodeUtils;
+  USongs;
 
-function TScreenMain.ParseInput(PressedKey: Cardinal; CharCode: UCS4Char;
-  PressedDown: boolean): boolean;
-begin
-  Result := true;
+const
+  Entries: array[0..5] of string = ('UI_SING', 'UI_PARTY', 'UI_PLAYERS', 'UI_STATS', 'UI_OPTIONS', 'UI_QUIT');
 
-  if (PressedDown) then
-  begin // Key Down
-        // check normal keys
-    case PressedKey of
-      SDLK_S: begin
-        FadeTo(@ScreenName, SoundLib.Start);
-        Exit;
-      end;
+  ASK_UPDATE = 2;
 
-      SDLK_P: begin
-        if (Ini.Players >= 1) and (Party.ModesAvailable) then
-        begin
-          FadeTo(@ScreenPartyOptions, SoundLib.Start);
-          Exit;
-        end;
-      end;
-
-      SDLK_J: begin
-        FadeTo(@ScreenJukeboxPlaylist, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_R: begin
-        UGraphic.UnLoadScreens();
-        Theme.LoadTheme(Ini.Theme, Ini.Color);
-        UGraphic.LoadScreens(USDXVersionStr);
-      end;
-
-      SDLK_F5: begin
-        RequestSongReload;
-        Exit;
-      end;
-
-      SDLK_T: begin
-        FadeTo(@ScreenStatMain, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_E: begin
-        FadeTo(@ScreenEdit, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_O: begin
-        FadeTo(@ScreenOptions, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_A: begin
-        FadeTo(@ScreenAbout, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_C: begin
-        ScreenAbout.ShowCreditsInAbout;
-        FadeTo(@ScreenAbout, SoundLib.Start);
-        Exit;
-      end;
-
-      SDLK_Q: begin
-        Result := false;
-        Exit;
-      end;
-    end;
-
-    // check special keys
-    case PressedKey of
-      SDLK_ESCAPE,
-      SDLK_BACKSPACE:
-      begin
-        Result := false;
-      end;
-
-      SDLK_TAB:
-      begin
-        ScreenPopupHelp.ShowPopup();
-      end;
-
-      SDLK_RETURN:
-      begin
-        // reset
-        Party.bPartyGame := false;
-
-        //Solo
-        if (Interaction = 0) then
-        begin
-          if (Songs.SongList.Count >= 1) then
-          begin
-            if (Ini.Players >= 0) and (Ini.Players <= 3) then
-              PlayersPlay := Ini.Players + 1;
-            if (Ini.Players = 4) then
-              PlayersPlay := 6;
-
-            if Ini.OnSongClick = sSelectPlayer then
-              FadeTo(@ScreenSong)
-            else
-            begin
-              ScreenName.Goto_SingScreen := false;
-              FadeTo(@ScreenName, SoundLib.Start);
-            end;
-          end
-          else //show error message
-            ScreenPopupError.ShowPopup(Language.Translate('ERROR_NO_SONGS'));
-        end;
-
-        //Party
-        if Interaction = 1 then
-        begin
-          if (Songs.SongList.Count >= 1) then
-          begin
-            Party.bPartyGame := true;
-
-            FadeTo(@ScreenPartyOptions, SoundLib.Start);
-          end
-          else //show error message, No Songs Loaded
-            ScreenPopupError.ShowPopup(Language.Translate('ERROR_NO_SONGS'));
-        end;
-
-        //Jukebox
-        if Interaction = 2 then
-        begin
-          if (Songs.SongList.Count >= 1) then
-          begin
-            FadeTo(@ScreenJukeboxPlaylist, SoundLib.Start);
-          end
-          else //show error message, No Songs Loaded
-            ScreenPopupError.ShowPopup(Language.Translate('ERROR_NO_SONGS'));
-        end;
-
-        //Stats
-        if Interaction = 3 then
-        begin
-          FadeTo(@ScreenStatMain, SoundLib.Start);
-        end;
-
-        //Editor
-        if Interaction = 4 then
-        begin
-          {$IFDEF UseMIDIPort}
-          FadeTo(@ScreenEdit, SoundLib.Start);
-          {$ELSE}
-          ScreenPopupError.ShowPopup(Language.Translate('ERROR_NO_EDITOR'));
-          {$ENDIF}
-        end;
-
-        //Options
-        if Interaction = 5 then
-        begin
-          FadeTo(@ScreenOptions, SoundLib.Start);
-        end;
-
-        //About
-        if Interaction = 6 then
-        begin
-          FadeTo(@ScreenAbout, SoundLib.Start);
-        end;
-
-        //Exit
-        if Interaction = 7 then
-        begin
-          Result := false;
-        end;
-      end;
-      {**
-       * Up and Down could be done at the same time,
-       * but I don't want to declare variables inside
-       * functions like this one, called so many times
-       *}
-      SDLK_DOWN: InteractInc;
-      SDLK_UP: InteractDec;
-      SDLK_RIGHT: InteractNext;
-      SDLK_LEFT: InteractPrev;
-    end;
-  end
-  else // Key Up
-    case PressedKey of
-      SDLK_RETURN:
-      begin
-      end;
-    end;
-end;
-
-function TScreenMain.ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean;
-begin
-  // default mouse behaviour
-  Result := inherited ParseMouse(MouseButton, BtnDown, X, Y);
-end;
+var
+  SlowGraphics: boolean;
 
 constructor TScreenMain.Create;
 begin
-  inherited Create;
-{**
- * Attention ^^:
- * New Creation Order needed because of LoadFromTheme
- * and Button Collections.
- * At First Custom Texts and Statics
- * Then LoadFromTheme
- * after LoadFromTheme the Buttons and Selects
- *}
-  TextDescription     := AddText(Theme.Main.TextDescription);
-  TextDescriptionLong := AddText(Theme.Main.TextDescriptionLong);
+  inherited;
+  Back := bdMenu;
+  SlowGraphics := Renderer.SoftwareRendering;
+end;
 
-  LoadFromTheme(Theme.Main);
+// a real music video; covers that were turned into a video stay below 660
+function Moves(Song: TSong): boolean;
+const
+  ENOUGH = 700; // kbit per second with sound
+begin
+  Result := Assigned(Song.Video) and Song.Video.IsSet and
+    not (Assigned(Song.Background) and Song.Background.IsSet) and
+    (VideoDataRate(Song.Path.Append(Song.Video)) >= ENOUGH);
+end;
 
-  AddButton(Theme.Main.ButtonSolo);
-  AddButton(Theme.Main.ButtonMulti);
-  AddButton(Theme.Main.ButtonJukebox);
-  AddButton(Theme.Main.ButtonStat);
-  AddButton(Theme.Main.ButtonEditor);
-  AddButton(Theme.Main.ButtonOptions);
-  AddButton(Theme.Main.ButtonAbout);
-  AddButton(Theme.Main.ButtonExit);
+function RandomVideoSong: TSong;
+var
+  I, Tries: integer;
+begin
+  Result := nil;
+  if Length(CatSongs.Song) = 0 then
+    Exit;
+  for Tries := 1 to 60 do
+  begin
+    I := Random(Length(CatSongs.Song));
+    if Moves(CatSongs.Song[I]) then
+      Exit(CatSongs.Song[I]);
+  end;
+end;
 
-  Interaction := 0;
-
-  WantSoftwareRenderingMsg := Renderer.SoftwareRendering;
+// to the next entry, round the end
+procedure TScreenMain.GoBy(Dir: integer);
+begin
+  fSel := (fSel + Length(Entries) + Dir) mod Length(Entries);
 end;
 
 procedure TScreenMain.OnShow;
+var
+  Song: TSong;
 begin
   inherited;
 
-  SoundLib.StartBgMusic;
+  // another song every time
+  Song := RandomVideoSong;
+  if Assigned(Song) then
+    Preview.Silent(Song)
+  else
+    Preview.Stop;
+end;
 
-  ScreenSong.Mode := smNormal;
+function TScreenMain.BackSong: TSong;
+begin
+  Result := Preview.Song;
+end;
 
-  if not Help.SetHelpID(ID) then
-    Log.LogWarn('No Entry for Help-ID ' + ID, 'ScreenMains');
-
- {**
-  * Clean up TPartyGame here
-  * at the moment there is no better place for this
-  *}
-  Party.Clear;
+// keeps the silent video that OnShow has chosen
+function TScreenMain.WantsPreview: boolean;
+begin
+  Result := true;
 end;
 
 function TScreenMain.Draw: boolean;
 begin
   Result := inherited Draw;
-
-  if not ScreenPopupError.Visible then
+  if SlowGraphics and not Popup.Visible then
   begin
-    if WantSoftwareRenderingMsg then
-    begin
-      WantSoftwareRenderingMsg := false;
-      ScreenPopupError.ShowPopup(Language.Translate('ERROR_SOFTWARE_RENDERING'));
-    end;
+    SlowGraphics := false;
+    Popup.Error(Language.Translate('ERROR_SOFTWARE_RENDERING'));
   end;
 end;
 
-procedure TScreenMain.SetInteraction(Num: integer);
+// without songs the song selection explains what to do
+procedure TScreenMain.Go(Target: PMenu; NeedsSongs: boolean);
 begin
-  inherited SetInteraction(Num);
-  Text[TextDescription].Text     := Theme.Main.Description[Interaction];
-  Text[TextDescriptionLong].Text := Theme.Main.DescriptionLong[Interaction];
+  if NeedsSongs and (Songs.SongList.Count = 0) then
+    Target := @ScreenSongs;
+  FadeTo(Target, SoundLib.Start);
+end;
+
+procedure TScreenMain.Choose;
+begin
+  case fSel of
+    0: Go(@ScreenSongs);
+    1: Go(@ScreenParty, true);
+    2:
+      begin
+        ScreenPlayers.Open(true);
+        Go(@ScreenPlayers);
+      end;
+    3: Go(@ScreenStatMain);
+    4: Go(@ScreenSettings);
+    5: Ask(Tr('UI_QUIT_ASK'), Tr('UI_QUIT_INFO'), Tr('UI_QUIT'), 1);
+  end;
+end;
+
+procedure TScreenMain.OnShowFinish;
+begin
+  inherited;
+  if Setups.IsNew and not Asking then
+    Ask(Tr('UI_SYNC_NEW'), Format(Tr('UI_SYNC_NEW_INFO'), [Setups.Now.Sound]), Tr('UI_SYNC_GO'), ASK_SYNC);
+end;
+
+procedure TScreenMain.OnHide;
+begin
+  inherited;
+  fUpdating := false;
+end;
+
+procedure TScreenMain.Answered(Tag: integer);
+begin
+  if Tag = ASK_UPDATE then
+  begin
+    fUpdating := true;
+    Update.Load; // does nothing if it is there already
+    Exit;
+  end;
+  if Tag = ASK_SYNC then
+  begin
+    ScreenSync.Open(@ScreenMain, true);
+    FadeTo(@ScreenSync, SoundLib.Start);
+    Exit;
+  end;
+  Display.Quit;
+end;
+
+procedure TScreenMain.Key(K: cardinal);
+const
+  Letters: array[0..5] of cardinal = (SDLK_S, SDLK_P, SDLK_L, SDLK_T, SDLK_O, SDLK_Q);
+var
+  I: integer;
+begin
+  for I := 0 to High(Letters) do
+    if K = Letters[I] then
+    begin
+      fSel := I;
+      Choose;
+      Exit;
+    end;
+  case K of
+    SDLK_UP, SDLK_LEFT: GoBy(-1);
+    SDLK_DOWN, SDLK_RIGHT: GoBy(1);
+    SDLK_HOME: fSel := 0;
+    SDLK_END: fSel := High(Entries);
+    SDLK_RETURN: Choose;
+    SDLK_ESCAPE, SDLK_BACKSPACE:
+      begin
+        fSel := High(Entries);
+        Choose;
+      end;
+    SDLK_F1, SDLK_TAB:
+      begin
+        ScreenKeys.Open(@ScreenMain);
+        FadeTo(@ScreenKeys, SoundLib.Start);
+      end;
+    SDLK_F5: RequestSongReload;
+    SDLK_U:
+      if Update.State in [usFound, usFailed, usReady] then
+        Ask(Format(Tr('UI_UPDATE_ASK'), [Update.Release.Version]), Tr('UI_UPDATE_INFO'), Tr('UI_UPDATE_GO'), ASK_UPDATE);
+    SDLK_H:
+      if Phone.IsOn then
+        Go(@ScreenUpNext);
+    SDLK_F9:
+      if Companion.IsOn then
+      begin
+        if not Companion.Live then
+          Companion.OpenPage;
+        Go(@ScreenUpNext);
+      end;
+  end;
+end;
+
+procedure TScreenMain.Clicked(ID: integer);
+begin
+  fSel := ID;
+  Choose;
+end;
+
+procedure TScreenMain.Hovered(ID: integer);
+begin
+  fSel := ID;
+end;
+
+procedure TScreenMain.Wheel(Dir: integer);
+begin
+  if ((Dir < 0) and (fSel > 0)) or ((Dir > 0) and (fSel < High(Entries))) then
+    GoBy(Sign(Dir));
+end;
+
+procedure TScreenMain.Paint;
+var
+  I: integer;
+  MidY, Size, A: single;
+  Weight: TWeight;
+  S: UTF8String;
+begin
+  for I := 0 to High(Entries) do
+  begin
+    fGrow[I] := fGrow[I] + (Ord(I = fSel) - fGrow[I]) * Limit01(Step * 18);
+    MidY := 190 + I * 110;
+    Size := 60 * (1 + 0.3 * fGrow[I]);
+    A := 0.78 + 0.22 * fGrow[I];
+    Weight := wtBold;
+    if I = fSel then
+      Weight := wtBlack;
+    S := Tr(Entries[I]);
+    TextMid(S, UIEdge, MidY, Size, Weight, MixRGB(White, FocusColor, fGrow[I]), A);
+    Zone(UIEdge - 20, MidY - 50, TextW(S, Size, Weight) + 40, 100, I);
+  end;
+  if Update.Line <> '' then
+    TextMid(FitText(Update.Line, 700, 28, wtLabel), UIEdge, 990, 28, wtLabel, White);
+  if fUpdating and (Update.State = usReady) then
+  begin
+    fUpdating := false;
+    Display.Quit;
+  end;
+  Hint(Tr('HUD_ENTER'), Tr('HUD_CHOOSE'), SDLK_RETURN);
+  if Update.State in [usFound, usFailed, usReady] then
+    Hint('U', Tr('UI_UPDATE_GO'), SDLK_U);
+  if Companion.IsOn then
+    Hint('F9', Tr('UI_NEXT_SCREEN'), SDLK_F9);
+  if Phone.IsOn then
+    Hint('H', Tr('UI_PHONE_MENU'), SDLK_H);
+  Hint('Esc', Tr('UI_QUIT'), SDLK_ESCAPE);
+  DrawHints;
 end;
 
 end.

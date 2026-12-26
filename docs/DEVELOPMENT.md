@@ -1,4 +1,4 @@
-[![License](https://img.shields.io/badge/license-GPLv2-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-GPLv2-blue.svg)](../LICENSE)
 
 # Welcome to UltraStar Deluxe (USDX) development!
 
@@ -22,9 +22,9 @@ A git version of this SVN can be found in the [legacy-sourceforge-svn-mirror](ht
 Have fun and enjoy working on a game that easily can hit 5.000 downloads in a week. This is very rewarding work and you can learn a lot!
 
 ### Whitespace checks
-- CI checks trailing whitespace in changed lines under `src` (excluding `src/lib` and `src/webSDK`).
+- CI checks trailing whitespace in changed lines under `src` (excluding `src/lib`).
 - Local one-liner (same check as CI, with `origin/master` as base):
-  `git --no-pager -c core.whitespace=blank-at-eol diff --no-ext-diff --color --check "$(git merge-base HEAD origin/master)" -- './src' ':!./src/lib' ':!./src/webSDK'`
+  `git --no-pager -c core.whitespace=blank-at-eol diff --no-ext-diff --color --check "$(git merge-base HEAD origin/master)" -- './src' ':!./src/lib'`
 - Make targets:
   `make whitespace-check` (fails on issues), `make whitespace-warn` (warning only).
 - Normal build targets (`make`, `make debug`, `make release`, ...) now run `whitespace-warn` after the compile step.
@@ -34,9 +34,7 @@ Have fun and enjoy working on a game that easily can hit 5.000 downloads in a we
 ### About the engine / used libraries:
 - **SDL2** is used as general framework for spawning the window, getting keyboard / other input, and getting microphone and speaker device lists stuff. SDL2 also gets the OpenGL context for the window for us, plays the audio and, on Windows (or with `--without-portaudio`), records the microphones.
 - **OpenGL** is used for all the graphics drawing + rendering stuff. Currently, this is using OpenGL 2.0 and later or OpenGL ES 2.0 and later.
-- **projectM** is used for visualisation.
 - **ffmpeg** is used for decoding video and audio files.
-- **OpenCV** videoio is used for getting images from the webcam.
 - **sqlite** is used for creating and accessing databases to store song scores and already scanned songs. Remember that changing database setup will require adding an automatic upgrade script or resetting the database file for all users and loosing ist content.
 
 
@@ -48,10 +46,10 @@ The logic code about how to handle key pressed events for each screen can be fou
 ### Where to find stuff:
 - `UMain`: main game loop, fps limiter, game initialization, mouse + keyboard handling (which is then passed to the specific game screen UScreen...)
 - `UGraphic`: initializes graphics stuff + much of the game initialization, gets OpenGL handle, sets up SDL window
-- `UDraw`: draws the notes, lyrics, ...
-- `UScreenEdit` + `UScreenEditSub`: songs editor stuff
+- `USingHud`: draws the notes, lyrics, ... while singing
+- `UCanvas`: boxes, pictures and text of the interface
+- `UUIScreen`: base of all menus
 - `USong`: reads + parses single song xml or txt files
 - `USongs`: scans folders for song files to load, provides song filtering, category and sorting
 - `UIni`: reads + writes settings form the config.ini file
-- `UTheme`: loads all the theme files and processes them
-- `UScreenOptions`...: displays the various game screens + handles mouse + keyboard input
+- `UScreen`...: displays the various game screens + handles mouse + keyboard input

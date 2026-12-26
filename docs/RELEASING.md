@@ -1,11 +1,13 @@
+*This is how the original UltraStar Deluxe makes a release. For this fork, see "Installer" in [README.md](../README.md).*
+
 # Making a release
 1. Find the contents of `VERSION` (strip the `+dev`) throughout the code.
     This should result in six places:
-    * [VERSION](VERSION)
-    * [UConfig.pas](src/base/UConfig.pas)
-    * [variables.nsh](installer/settings/variables.nsh)
-    * [ultrastardx.appdata.xml](dists/ultrastardx.appdata.xml)
-    * 2x [Info.plist](src/macos/Info.plist)
+    * [VERSION](../VERSION)
+    * [UConfig.pas](../src/base/UConfig.pas)
+    * [variables.nsh](../installer/settings/variables.nsh)
+    * [ultrastardx.appdata.xml](../dists/ultrastardx.appdata.xml)
+    * 2x [Info.plist](../src/macos/Info.plist)
 2. Make the release:
     * in the first two files, update it to the new version _without_ the `+dev` bit
     * in `variables.nsh` update both blocks immediately and swap the comments

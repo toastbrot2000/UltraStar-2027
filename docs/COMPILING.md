@@ -4,29 +4,21 @@ For linking and running the game, the following libraries are also required:
 - SDL2, SDL2_image
 - FFmpeg 4.0-9.0
 - SQLite 3
-- some fonts like DejaVu
 - PortAudio (not on Windows, where SDL is used for audio input)
-- Lua 5.1, 5.2, 5.3, 5.4, or 5.5
-- OpenCV if you want webcam support
-- projectM 4,x if you want audio visualisation support
 
 ## Compiling using make
 ### Install prequisites
 #### Linux/BSD
 Required libraries:
-- Debian/Ubuntu: `git automake make gcc fpc libsdl2-image-dev libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libsqlite3-dev libfreetype6-dev portaudio19-dev libportmidi-dev liblua5.3-dev libopencv-videoio-dev fonts-dejavu`
-- Fedora: `git automake make gcc fpc SDL2_image-devel ffmpeg-devel sqlite-devel freetype-devel portaudio-devel portmidi-devel lua-devel opencv-devel`
+- Debian/Ubuntu: `git automake make gcc fpc libsdl2-image-dev libavformat-dev libavcodec-dev libavutil-dev libswresample-dev libswscale-dev libsqlite3-dev libfreetype6-dev portaudio19-dev`
+- Fedora: `git automake make gcc fpc SDL2_image-devel ffmpeg-devel sqlite-devel freetype-devel portaudio-devel`
 - Archlinux: see the dependencies in the [ultrastardx-git](https://aur.archlinux.org/packages/ultrastardx-git) AUR package
-
-Optional libraries:
-- [ProjectM](https://github.com/projectM-visualizer/projectm) visualization: You may need to compile this from source because 4.0 or later is required, but many distros still ship 2.x or 3.x
-- Webcam: `g++ libopencv-dev` (Debian/Ubuntu)
 
 #### MacOS (High Sierra and above)
 - Install Homebrew. Follow instructions from [brew.sh](http://brew.sh)
 - `brew install fpc` or get it from [freepascal.org](http://www.freepascal.org/down/i386/macosx.var)
 - `xcode-select --install`
-- `brew install sdl2 sdl2_image automake portaudio binutils sqlite freetype lua libtiff pkg-config ffmpeg opencv`
+- `brew install sdl2 sdl2_image automake portaudio binutils sqlite freetype libtiff pkg-config ffmpeg`
 
 #### Windows using MSYS2
 - Install [MSYS2](https://www.msys2.org). Use the UCRT64 environment
@@ -55,9 +47,6 @@ Optional libraries:
   if the device's channel layout matches SDL's: for 4 channels: FL FR FC LFE with
   SDL's pulseaudio driver, FL FR RL RR with its pipewire driver.
   Might fix issues experienced when using PortAudio on certain distributions.
-* `--with-opencv`: Enable webcam support with OpenCV. By default, configure
-  auto-detects OpenCV 3+ and disables webcam support if OpenCV is not found.
-* `--without-opencv`: Build without webcam support even if OpenCV is installed.
 
 ## Compiling on Linux using flatpak-builder
 - The manifest for our Flathub releases is in a different repository:

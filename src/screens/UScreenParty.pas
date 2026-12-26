@@ -43,6 +43,10 @@ uses
   USong,
   UUIScreen;
 
+// the keys of the two sides in guess the song, also for UScreenPartyQuiz
+const
+  QUIZ_KEYS: array[0..1] of string = ('A', 'L');
+
 const
   MAX_FACES = 10;
 
@@ -543,7 +547,15 @@ begin
         AskEnd;
 
     stCard:
-      if Enter then
+      if Enter and (Party.Round.Kind = rkQuiz) and (Length(Party.Quiz) = 0) then
+        Party.Redraw // the songs for it are gone (people changed): another round
+      else if Enter and (Party.Round.Kind = rkQuiz) then
+      begin
+        Listen(false);
+        ScreenPartyQuiz.Prepare;
+        FadeTo(@ScreenPartyQuiz, SoundLib.Start);
+      end
+      else if Enter then
       begin
         Party.Stage := stSongs;
         fSong := 0;
@@ -595,7 +607,7 @@ begin
         Party.NextRound;
         Turned(skForward);
       end
-      else if K = SDLK_A then
+      else if (K = SDLK_A) and (Party.Round.Kind <> rkQuiz) then
       begin
         Party.Again;
         fSong := Party.Chosen;
@@ -992,9 +1004,32 @@ var
       Ground := Mixed;
     Ink := InkOn(Ground);
     Mic := N;
-    if Party.OneMic then
+    if Party.OneMic or (R.Kind = rkQuiz) then
       Mic := -1;
-    if R.Kind = rkSwap then
+    if R.Kind = rkQuiz then
+    begin
+      // everybody of this side close together, below it their key
+      Cols := 0;
+      for K := 0 to R.Size - 1 do
+        Inc(Cols, Ord(SideOf(R, K) = N));
+      Rows := 1;
+      if Cols > 2 then
+      begin
+        Rows := 2;
+        Cols := (Cols + 1) div 2;
+      end;
+      Small := IfThen(Rows = 2, 150, 220);
+      Mic := 0;
+      for K := 0 to R.Size - 1 do
+        if SideOf(R, K) = N then
+        begin
+          DrawFace(R.Who[K], MidX + (Mic mod Cols - (Cols - 1) / 2) * Small * 1.5,
+            Y - 30 + (Mic div Cols) * Small * 1.5, Small, Ground, -1);
+          Inc(Mic);
+        end;
+      KeyCap(QUIZ_KEYS[N], MidX - KeyCapW(QUIZ_KEYS[N]) / 2, 928);
+    end
+    else if R.Kind = rkSwap then
     begin
       // the first one hands over to the second one
       DrawFace(R.Who[N], MidX - 200, Y, 230, Ground, Mic);
@@ -1088,11 +1123,14 @@ begin
       Side(I, UIW * (0.25 + 0.5 * I));
   if R.Kind = rkTogether then
     TextMid('+', UIW / 2, Y + 150, 170, wtBlack, InkOn(Mixed), 1, alCenter)
-  else if not IsRelay(R) and (R.Kind <> rkSwap) then
+  else if not IsRelay(R) and not (R.Kind in [rkSwap, rkQuiz]) then
     DrawDemo(UIW / 2, Y + 150, Min(420, UIW / 2 - 360));
 
   Footer(968);
-  Hint(Tr('HUD_ENTER'), Tr('UI_PT_TO_SONGS'), SDLK_RETURN);
+  if R.Kind = rkQuiz then
+    Hint(Tr('HUD_ENTER'), Tr('UI_QZ_START'), SDLK_RETURN)
+  else
+    Hint(Tr('HUD_ENTER'), Tr('UI_PT_TO_SONGS'), SDLK_RETURN);
   Hint('P', Tr('UI_PT_PEOPLE'), SDLK_P);
   Hint('Esc', Tr('UI_PT_END_YES'), SDLK_ESCAPE);
   DrawHints;
@@ -1512,6 +1550,8 @@ var
   begin
     if (R.Kind = rkBoss) and (N = 1) then
       Exit(Party.RestName);
+    if R.Kind = rkQuiz then
+      Exit(Party.SideNames(N));
     Result := R.Who[N].Name;
     if R.Kind = rkSwap then
       Result := Format(Tr('UI_PT_AND'), [Result, R.Who[N + 2].Name]);
@@ -1531,7 +1571,19 @@ var
 
   begin
     Ink := InkOn(Party.Colors[N]);
-    if (R.Kind = rkBoss) and (N = 1) then
+    if R.Kind = rkQuiz then
+    begin
+      // close together, like the others against the leader
+      TextX := Min(150, (W - 136) / Max(1, (R.Size + 1) div 2 - 1));
+      Size := 0;
+      for K := 0 to R.Size - 1 do
+        if SideOf(R, K) = N then
+        begin
+          Face(R.Who[K], X + Size * TextX);
+          Size := Size + 1;
+        end;
+    end
+    else if (R.Kind = rkBoss) and (N = 1) then
     begin
       // close together, the name if there is room
       TextX := Min(150, (W - 136) / Max(1, R.Size - 2));
@@ -1540,7 +1592,7 @@ var
     end
     else
       Face(R.Who[N], X);
-    if (R.Kind = rkBoss) and (N = 1) then
+    if ((R.Kind = rkBoss) and (N = 1)) or (R.Kind = rkQuiz) then
     else if R.Kind = rkSwap then
     begin
       Face(R.Who[N + 2], X + 150);
@@ -1631,7 +1683,7 @@ begin
     Title := Tr('UI_PT_DRAW_FINAL')
   else if J.Winner < 0 then
     Title := Tr('UI_PT_DRAW')
-  else if (R.Kind = rkSwap) or ((R.Kind = rkBoss) and (J.Winner = 1)) then
+  else if (R.Kind = rkSwap) or ((R.Kind = rkBoss) and (J.Winner = 1)) or ((R.Kind = rkQuiz) and (Pos(',', Names(J.Winner)) + Pos(' ', Names(J.Winner)) > 0) and (R.Size > 2)) then
     Title := Format(Tr('UI_PT_THEY_WIN'), [Names(J.Winner)])
   else
     Title := Format(Tr('UI_PT_WINS'), [Names(J.Winner)]);
@@ -1765,7 +1817,7 @@ begin
     fNextScan := SDL_GetTicks + 1500;
     CheckMics;
   end;
-  Listen(Party.Running and (Party.Stage = stCard) and not fPeople and not Party.OneMic);
+  Listen(Party.Running and (Party.Stage = stCard) and not fPeople and not Party.OneMic and (Party.Round.Kind <> rkQuiz));
   if not Party.Running then
     DrawSetup
   else if fPeople then

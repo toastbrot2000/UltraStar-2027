@@ -47,6 +47,7 @@ type
       procedure CommandsNeedBodyAndHeader;
       procedure NewKeysEndOldCodes;
       procedure RelayAddresses;
+    procedure RoomCodes;
     private
       fG, fH, fC: string;
       function Ask(const Url, Key: string; const Who: string = 'p1'; const Method: string = 'GET'; const Body: RawByteString = ''): TAnswer;
@@ -432,6 +433,19 @@ begin
   AssertFalse(SplitRelayUrl('https://relay.example.org:99999', S, H, N, P));
   AssertFalse(SplitRelayUrl('https://', S, H, N, P));
   AssertFalse(SplitRelayUrl('', S, H, N, P));
+end;
+
+procedure TPhoneTest.RoomCodes;
+begin
+  AssertEquals('K7PMX', OnlyRoomCode('K7PMX'));
+  AssertEquals('as the relay may make them longer', 'CDFH2345', OnlyRoomCode('CDFH2345'));
+  AssertEquals('lower case is not what the relay sends', '', OnlyRoomCode('k7pmx'));
+  AssertEquals('a vowel', '', OnlyRoomCode('KAPMX'));
+  AssertEquals('look-alikes', '', OnlyRoomCode('K0PMX'));
+  AssertEquals('too short', '', OnlyRoomCode('K7P'));
+  AssertEquals('too long', '', OnlyRoomCode('K7PMXK7PM'));
+  AssertEquals('', OnlyRoomCode('K7 PM'));
+  AssertEquals('', OnlyRoomCode('<b>X'));
 end;
 
 procedure TPhoneTest.NewKeysEndOldCodes;

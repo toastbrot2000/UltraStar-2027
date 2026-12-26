@@ -20,6 +20,7 @@
  *   screen <name>           wait up to 20 s until this screen class is shown
  *   shot <file.bmp>         save the next frame
  *   fps <ms>                measure frame times and write them to the log
+ *   unplug <n>, plug <n>    pull out a test microphone ("mics", from 1) and put it back
  *   log <text>
  *   quit                    (also happens at the end of the script)
  *}
@@ -77,14 +78,18 @@ type
   // hears a steady tone, the second channel is quiet
   TFakeMic = class(TAudioInputDevice)
     public
+      Running, Unplugged: boolean;
       function Start: boolean; override;
       function Stop: boolean; override;
+      function Lost: boolean; override;
+      function Reopen: boolean; override;
   end;
 
 function TFakeMic.Start: boolean;
 var
   I: integer;
 begin
+  Running := true;
   if Assigned(CaptureChannel[0]) then
     for I := 0 to High(CaptureChannel[0].AnalysisBuffer) do
       CaptureChannel[0].AnalysisBuffer[I] := Round(9000 * Sin(I / 12));
@@ -93,7 +98,27 @@ end;
 
 function TFakeMic.Stop: boolean;
 begin
+  Running := false;
   Result := true;
+end;
+
+function TFakeMic.Lost: boolean;
+begin
+  Result := Running and Unplugged;
+end;
+
+function TFakeMic.Reopen: boolean;
+begin
+  Result := not Unplugged and Start;
+end;
+
+procedure PlugMic(const Arg: string; Out_: boolean);
+var
+  I: integer;
+begin
+  I := StrToIntDef(Arg, 0) - 1;
+  if (I >= 0) and (I <= High(AudioInputProcessor.DeviceList)) and (AudioInputProcessor.DeviceList[I] is TFakeMic) then
+    TFakeMic(AudioInputProcessor.DeviceList[I]).Unplugged := Out_;
 end;
 
 // "One|Two*2" = one microphone and an adapter with two
@@ -363,6 +388,10 @@ begin
       TestSinging := Arg <> 'off'
     else if Command = 'mics' then
       FakeMics(Arg)
+    else if Command = 'unplug' then
+      PlugMic(Arg, true)
+    else if Command = 'plug' then
+      PlugMic(Arg, false)
     else if Command = 'kind' then
       Party.Rules.Forced := StrToIntDef(Arg, -1)
     else if Command = 'twist' then

@@ -152,6 +152,13 @@ type
       //function Close():   boolean; virtual; abstract;
       function Start():   boolean; virtual; abstract;
       function Stop():    boolean; virtual; abstract;
+
+      // Unplugged while it was capturing. A device that cannot tell stays false.
+      function Lost: boolean; virtual;
+      // Opens it again once it is back, false while it is still gone.
+      function Reopen: boolean; virtual;
+    public
+      WasLost: boolean; // seen as lost, its buffers are cleared, see TAudioInputProcessor.WatchMics
   end;
 
   TBooleanDynArray = array of boolean;
@@ -161,6 +168,7 @@ type
       Sound:  array of TCaptureBuffer; // sound-buffers for every player
       DeviceList: array of TAudioInputDevice;
       Fake: boolean; // devices of a test, see UTestScript
+      LastTry: int64; // ticks of the last Reopen round
 
       constructor Create;
       destructor Destroy; override;
@@ -198,6 +206,15 @@ type
        *}
       procedure HandleMicrophoneData(Buffer: PByteArray; Size: integer;
                                      InputDevice: TAudioInputDevice);
+
+      {**
+       * A microphone that is unplugged during a song goes quiet (no old tone
+       * keeps counting) and is opened again as soon as it is back, by its
+       * name or, when Windows gives it another number, as the one new device
+       * of the same kind. Call it often; it tries to open at most once a second.
+       *}
+      procedure WatchMics;
+      function MicLost(Player: integer): boolean; // zero based
   end;
 
   TAudioInputBase = class( TInterfacedObject, IAudioInput )
@@ -225,6 +242,10 @@ type
 
   function AudioInputProcessor(): TAudioInputProcessor;
 
+  // "Mikrofon (2- USB Microphone)" -> "Mikrofon (USB Microphone)": Windows numbers
+  // microphones of the same kind, and the number can change with another port
+  function MicKind(const Name: UTF8String): UTF8String;
+
 implementation
 
 uses
@@ -235,6 +256,21 @@ var
   singleton_AudioInputProcessor : TAudioInputProcessor = nil;
 
 { Global }
+
+function MicKind(const Name: UTF8String): UTF8String;
+var
+  P, Q: integer;
+begin
+  Result := Name;
+  P := Pos('(', Result);
+  if P = 0 then
+    Exit;
+  Q := P + 1;
+  while (Q <= Length(Result)) and (Result[Q] in ['0'..'9']) do
+    Inc(Q);
+  if (Q > P + 1) and (Copy(Result, Q, 2) = '- ') then
+    Delete(Result, P + 1, Q + 2 - (P + 1));
+end;
 
 function AudioInputProcessor(): TAudioInputProcessor;
 begin
@@ -252,6 +288,17 @@ begin
   CaptureChannel := nil;
   FreeAndNil(AudioFormat);
   inherited Destroy;
+end;
+
+function TAudioInputDevice.Lost: boolean;
+begin
+  Result := false;
+end;
+
+function TAudioInputDevice.Reopen: boolean;
+begin
+  Stop;
+  Result := Start;
 end;
 
 procedure TAudioInputDevice.LinkCaptureBuffer(ChannelIndex: integer; Sound: TCaptureBuffer);
@@ -986,6 +1033,64 @@ end;
 {*
  * Start capturing on all used input-device.
  *}
+procedure TAudioInputProcessor.WatchMics;
+const
+  TRY_EVERY = 1000;
+var
+  I, C: integer;
+  Device: TAudioInputDevice;
+  Now_: cardinal;
+  Try_: boolean;
+begin
+  Now_ := SDL_GetTicks;
+  Try_ := int64(Now_) - LastTry >= TRY_EVERY;
+  if Try_ then
+    LastTry := Now_;
+  for I := 0 to High(DeviceList) do
+  begin
+    Device := DeviceList[I];
+    if not Assigned(Device) then
+      Continue;
+    if not Device.Lost then
+    begin
+      if Device.WasLost then
+        Log.LogStatus('InputDevice "' + Device.Name + '" is back', 'WatchMics');
+      Device.WasLost := false;
+      Continue;
+    end;
+    if not Device.WasLost then
+    begin
+      Device.WasLost := true;
+      Log.LogStatus('InputDevice "' + Device.Name + '" was unplugged', 'WatchMics');
+      for C := 0 to High(Device.CaptureChannel) do
+        if Assigned(Device.CaptureChannel[C]) then
+          Device.CaptureChannel[C].Clear;
+    end;
+    if Try_ and Device.Reopen then
+    begin
+      Device.WasLost := false;
+      Log.LogStatus('InputDevice "' + Device.Name + '" is back', 'WatchMics');
+    end;
+  end;
+end;
+
+function TAudioInputProcessor.MicLost(Player: integer): boolean;
+var
+  I, C: integer;
+  Device: TAudioInputDevice;
+begin
+  Result := false;
+  for I := 0 to High(DeviceList) do
+  begin
+    Device := DeviceList[I];
+    if not Assigned(Device) or not Device.WasLost then
+      Continue;
+    for C := 0 to High(Ini.InputDeviceConfig[Device.CfgIndex].ChannelToPlayerMap) do
+      if Ini.InputDeviceConfig[Device.CfgIndex].ChannelToPlayerMap[C] = Player + 1 then
+        Exit(true);
+  end;
+end;
+
 procedure TAudioInputBase.CaptureStart;
 var
   S:            integer;

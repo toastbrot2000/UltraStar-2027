@@ -42,9 +42,14 @@ type
     private
       DevID:   TSDL_AudioDeviceID;
       UseName: boolean;
+      Wanted:  boolean; // started and not stopped since
+      function Present(const AName: UTF8String): boolean;
+      function Stranger: UTF8String;
     public
       function Start(): boolean; override;
       function Stop():  boolean; override;
+      function Lost: boolean; override;
+      function Reopen: boolean; override;
 
   end;
 
@@ -66,6 +71,7 @@ var
   latency: integer;
 begin
   Result := false;
+  Wanted := true;
 
   if DevID <= 0 then
   begin
@@ -108,9 +114,71 @@ end;
 
 function TSDLInputDevice.Stop(): boolean;
 begin
-  SDL_CloseAudioDevice(DevID);
+  Wanted := false;
+  if DevID > 0 then
+    SDL_CloseAudioDevice(DevID);
   DevID := 0;
   Result := true;
+end;
+
+// SDL keeps a device open after it was unplugged, but stops it
+function TSDLInputDevice.Lost: boolean;
+begin
+  Result := Wanted and ((DevID <= 0) or (SDL_GetAudioDeviceStatus(DevID) = SDL_AUDIO_STOPPED));
+end;
+
+function TSDLInputDevice.Present(const AName: UTF8String): boolean;
+var
+  I: integer;
+begin
+  Result := false;
+  for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
+    if UTF8String(SDL_GetAudioDeviceName(I, 1)) = AName then
+      Exit(true);
+end;
+
+// the one device of the same kind that no other microphone of the game is, or ''
+function TSDLInputDevice.Stranger: UTF8String;
+var
+  I, J: integer;
+  Candidate: UTF8String;
+  Known: boolean;
+begin
+  Result := '';
+  for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
+  begin
+    Candidate := UTF8String(SDL_GetAudioDeviceName(I, 1));
+    if (Candidate = '') or (MicKind(Candidate) <> MicKind(Name)) then
+      Continue;
+    Known := false;
+    for J := 0 to High(AudioInputProcessor.DeviceList) do
+      if Assigned(AudioInputProcessor.DeviceList[J]) and (AudioInputProcessor.DeviceList[J].Name = Candidate) then
+        Known := true;
+    if Known then
+      Continue;
+    if Result <> '' then
+      Exit(''); // two of them: no guessing
+    Result := Candidate;
+  end;
+end;
+
+function TSDLInputDevice.Reopen: boolean;
+var
+  Other: UTF8String;
+begin
+  Result := false;
+  if UseName and not Present(Name) then
+  begin
+    Other := Stranger;
+    if Other = '' then
+      Exit;
+    Log.LogStatus('InputDevice "' + Name + '" is back as "' + Other + '"', 'SDL');
+    Name := Other;
+  end;
+  if DevID > 0 then
+    SDL_CloseAudioDevice(DevID);
+  DevID := 0;
+  Result := Start and not Lost;
 end;
 
 function TAudioInput_SDL.GetName: String;

@@ -556,6 +556,7 @@ begin
   if (fNow - fMicCheck < 250) and (fMicCheck <> 0) then
     Exit;
   fMicCheck := fNow;
+  AudioInputProcessor.WatchMics;
   AudioInputProcessor.CheckPlayersConfig(PlayersPlay, fMicState);
   for I := 0 to High(fMicState) do
     if TestSinging then
@@ -919,6 +920,8 @@ begin
     Mic := IntToStr(P + 1);
     if Missing then
       Mic := Format(Tr('HUD_MIC_MISSING'), [P + 1])
+    else if AudioInputProcessor.MicLost(P) then
+      Mic := Format(Tr('HUD_MIC_LOST'), [P + 1])
     else if Silent then
       Mic := Format(Tr('HUD_MIC_SILENT'), [P + 1])
     else if Before and (Crew <= 3) then

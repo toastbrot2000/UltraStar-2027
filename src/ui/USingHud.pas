@@ -915,13 +915,19 @@ begin
     TextMid(Name, X, MidY, Type_, wtBold, White, 1, alLeft, 0.8);
     X := X + TextW(Name, Type_, wtBold) + Gap;
 
-    MicIcon(X, MidY - 13, 26, P);
+    // after two alike came back the singer sees which one reacts to them
+    if AudioInputProcessor.MicGuessed(P) and (P <= High(AudioInputProcessor.Sound)) then
+      MicIcon(X, MidY - 13, 26, P, 0.3 + 0.7 * Limit01(AudioInputProcessor.Sound[P].MaxSampleVolume * 4))
+    else
+      MicIcon(X, MidY - 13, 26, P);
     X := X + 36;
     Mic := IntToStr(P + 1);
     if Missing then
       Mic := Format(Tr('HUD_MIC_MISSING'), [P + 1])
     else if AudioInputProcessor.MicLost(P) then
       Mic := Format(Tr('HUD_MIC_LOST'), [P + 1])
+    else if AudioInputProcessor.MicGuessed(P) then
+      Mic := Format(Tr('HUD_MIC_CHECK'), [P + 1])
     else if Silent then
       Mic := Format(Tr('HUD_MIC_SILENT'), [P + 1])
     else if Before and (Crew <= 3) then

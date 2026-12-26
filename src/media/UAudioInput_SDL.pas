@@ -43,13 +43,15 @@ type
       DevID:   TSDL_AudioDeviceID;
       UseName: boolean;
       Wanted:  boolean; // started and not stopped since
+      LastSound, QuietWait, QuietTry: cardinal; // see Tend
       function Present(const AName: UTF8String): boolean;
-      function Stranger: UTF8String;
+      function Replacement(out Guess: boolean): UTF8String;
     public
       function Start(): boolean; override;
       function Stop():  boolean; override;
       function Lost: boolean; override;
       function Reopen: boolean; override;
+      procedure Tend; override;
 
   end;
 
@@ -60,7 +62,15 @@ const
   DEFAULT_CAPTURE_LATENCY_MS = 20;
 
 procedure MicrophoneCallback(inputDevice: TSDLInputDevice; input: pointer; len: cint); cdecl;
+var
+  I: integer;
 begin
+  for I := 0 to len - 1 do
+    if PByteArray(input)^[I] <> 0 then
+    begin
+      inputDevice.LastSound := SDL_GetTicks;
+      Break;
+    end;
   AudioInputProcessor.HandleMicrophoneData(input, len, inputDevice);
 end;
 
@@ -103,6 +113,7 @@ begin
                     IntToStr(spec.samples) + ' samples (' +
                     IntToStr(round(spec.samples * 1000 / spec.freq)) +
                     'ms) per callback', 'SDL');
+      LastSound := SDL_GetTicks;
       SDL_PauseAudioDevice(DevID, 0);
     end;
     if DevID <= 0 then
@@ -137,39 +148,64 @@ begin
       Exit(true);
 end;
 
-// the one device of the same kind that no other microphone of the game is, or ''
-function TSDLInputDevice.Stranger: UTF8String;
+var
+  TwinRound: cardinal = 0; // ticks when two alike were given out again, see Replacement
+
+// The device to open instead, when Windows gave this microphone another number.
+// One new device of the same kind: that one. Two alike that both came back with
+// new numbers: given out in the order of their names, which may swap the
+// singers, so Guess says to show it.
+function TSDLInputDevice.Replacement(out Guess: boolean): UTF8String;
 var
   I, J: integer;
   Candidate: UTF8String;
-  Known: boolean;
+  Free_, Gone: TStringList;
+  Device: TAudioInputDevice;
 begin
   Result := '';
-  for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
-  begin
-    Candidate := UTF8String(SDL_GetAudioDeviceName(I, 1));
-    if (Candidate = '') or (MicKind(Candidate) <> MicKind(Name)) then
-      Continue;
-    Known := false;
+  Guess := false;
+  Free_ := TStringList.Create;
+  Gone := TStringList.Create;
+  try
+    for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
+    begin
+      Candidate := UTF8String(SDL_GetAudioDeviceName(I, 1));
+      if (Candidate = '') or (MicKind(Candidate) <> MicKind(Name)) then
+        Continue;
+      Device := nil;
+      for J := 0 to High(AudioInputProcessor.DeviceList) do
+        if Assigned(AudioInputProcessor.DeviceList[J]) and (AudioInputProcessor.DeviceList[J].Name = Candidate) then
+          Device := AudioInputProcessor.DeviceList[J];
+      if Device = nil then
+        Free_.Add(Candidate);
+    end;
     for J := 0 to High(AudioInputProcessor.DeviceList) do
-      if Assigned(AudioInputProcessor.DeviceList[J]) and (AudioInputProcessor.DeviceList[J].Name = Candidate) then
-        Known := true;
-    if Known then
-      Continue;
-    if Result <> '' then
-      Exit(''); // two of them: no guessing
-    Result := Candidate;
+    begin
+      Device := AudioInputProcessor.DeviceList[J];
+      if Assigned(Device) and Device.WasLost and (MicKind(Device.Name) = MicKind(Name)) and not Present(Device.Name) then
+        Gone.Add(Device.Name);
+    end;
+    Result := PairAlike(Name, Free_, Gone, Guess);
+    if Guess then
+      TwinRound := SDL_GetTicks
+    else if Result <> '' then
+      Guess := SDL_GetTicks - TwinRound < 3000; // the second of two alike
+  finally
+    Free_.Free;
+    Gone.Free;
   end;
 end;
 
 function TSDLInputDevice.Reopen: boolean;
 var
   Other: UTF8String;
+  Guess: boolean;
 begin
   Result := false;
+  Guess := false;
   if UseName and not Present(Name) then
   begin
-    Other := Stranger;
+    Other := Replacement(Guess);
     if Other = '' then
       Exit;
     Log.LogStatus('InputDevice "' + Name + '" is back as "' + Other + '"', 'SDL');
@@ -179,7 +215,44 @@ begin
     SDL_CloseAudioDevice(DevID);
   DevID := 0;
   Result := Start and not Lost;
+  if Result and Guess then
+    Guessed := Max(1, SDL_GetTicks);
 end;
+
+// On Linux (PipeWire, PulseAudio) SDL can keep a microphone that dropped off
+// the bus "playing" with nothing but zeros. After 1.5 s of exact zeros it is
+// opened again, quietly and less often each time (a muted microphone looks the
+// same). Not on Windows: there SDL stops such a device, and a switched-off
+// wireless microphone sends zeros too. Idea from USDX pull request #1475.
+procedure TSDLInputDevice.Tend;
+{$IFDEF LINUX}
+const
+  QUIET = 1500;
+  MAX_WAIT = 12000;
+var
+  Now_: cardinal;
+begin
+  if not Wanted or (DevID <= 0) then
+    Exit;
+  Now_ := SDL_GetTicks;
+  if Now_ - LastSound < QUIET then
+  begin
+    QuietWait := 0;
+    Exit;
+  end;
+  if (QuietTry <> 0) and (integer(Now_ - QuietTry) < 0) then
+    Exit;
+  Log.LogStatus('InputDevice "' + Name + '" only sends zeros, opening it again', 'SDL');
+  SDL_CloseAudioDevice(DevID);
+  DevID := 0;
+  Start;
+  QuietWait := Min(integer(MAX_WAIT), Max(integer(QUIET), integer(QuietWait) * 2));
+  QuietTry := Now_ + QuietWait;
+end;
+{$ELSE}
+begin
+end;
+{$ENDIF}
 
 function TAudioInput_SDL.GetName: String;
 begin

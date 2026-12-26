@@ -69,11 +69,13 @@ type
     published
       procedure WindowsNumberIsNotTheKind;
       procedure UnpluggedGoesQuietAndComesBack;
+      procedure TwoAlikeAreNotGuessedSilently;
   end;
 
 implementation
 
 uses
+  Classes,
   sdl2,
   UTime,
   TestWorld,
@@ -717,6 +719,45 @@ begin
     AudioInputProcessor.DeviceList := Before;
     D.Free;
     B.Free;
+  end;
+end;
+
+procedure TMicTest.TwoAlikeAreNotGuessedSilently;
+var
+  Free_, Gone: TStringList;
+  Guess: boolean;
+begin
+  Free_ := TStringList.Create;
+  Gone := TStringList.Create;
+  try
+    // one came back on another port: sure
+    Free_.Add('Mic (3- USB)');
+    Gone.Add('Mic (2- USB)');
+    AssertEquals('Mic (3- USB)', PairAlike('Mic (2- USB)', Free_, Gone, Guess));
+    AssertFalse(Guess);
+
+    // both came back with new numbers: in order, and said so
+    Free_.Clear;
+    Gone.Clear;
+    Free_.Add('Mic (4- USB)');
+    Free_.Add('Mic (3- USB)');
+    Gone.Add('Mic (USB)');
+    Gone.Add('Mic (2- USB)');
+    AssertEquals('Mic (4- USB)', PairAlike('Mic (USB)', Free_, Gone, Guess));
+    AssertTrue(Guess);
+    AssertEquals('Mic (3- USB)', PairAlike('Mic (2- USB)', Free_, Gone, Guess));
+    AssertTrue(Guess);
+
+    // only one of two is back yet: wait for the other
+    Free_.Delete(0);
+    AssertEquals('', PairAlike('Mic (USB)', Free_, Gone, Guess));
+
+    // nothing new
+    Free_.Clear;
+    AssertEquals('', PairAlike('Mic (USB)', Free_, Gone, Guess));
+  finally
+    Free_.Free;
+    Gone.Free;
   end;
 end;
 

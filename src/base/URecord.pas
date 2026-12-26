@@ -157,8 +157,11 @@ type
       function Lost: boolean; virtual;
       // Opens it again once it is back, false while it is still gone.
       function Reopen: boolean; virtual;
+      // called while it is not lost, for checks of the backend
+      procedure Tend; virtual;
     public
       WasLost: boolean; // seen as lost, its buffers are cleared, see TAudioInputProcessor.WatchMics
+      Guessed: cardinal; // ticks: came back as one of two alike, maybe on the other singer's place
   end;
 
   TBooleanDynArray = array of boolean;
@@ -215,6 +218,7 @@ type
        *}
       procedure WatchMics;
       function MicLost(Player: integer): boolean; // zero based
+      function MicGuessed(Player: integer): boolean; // came back as one of two alike, shown for a few seconds
   end;
 
   TAudioInputBase = class( TInterfacedObject, IAudioInput )
@@ -246,6 +250,12 @@ type
   // microphones of the same kind, and the number can change with another port
   function MicKind(const Name: UTF8String): UTF8String;
 
+  // Which of the free devices a lost microphone Name takes. Free: devices of its
+  // kind that no microphone of the game is; Gone: the lost ones of its kind whose
+  // names are not there any more. One for one is sure; several are given out in
+  // the order of their names, and Guess says the singers may be swapped.
+  function PairAlike(const Name: UTF8String; Free_, Gone: TStringList; out Guess: boolean): UTF8String;
+
 implementation
 
 uses
@@ -256,6 +266,26 @@ var
   singleton_AudioInputProcessor : TAudioInputProcessor = nil;
 
 { Global }
+
+function PairAlike(const Name: UTF8String; Free_, Gone: TStringList; out Guess: boolean): UTF8String;
+var
+  Mine: integer;
+begin
+  Result := '';
+  Guess := false;
+  if Free_.Count = 0 then
+    Exit;
+  Free_.Sort;
+  Gone.Sort;
+  Mine := Gone.IndexOf(Name);
+  if (Free_.Count = 1) and (Gone.Count <= 1) then
+    Result := Free_[0]
+  else if (Mine >= 0) and (Free_.Count = Gone.Count) then
+  begin
+    Result := Free_[Mine];
+    Guess := true;
+  end;
+end;
 
 function MicKind(const Name: UTF8String): UTF8String;
 var
@@ -299,6 +329,10 @@ function TAudioInputDevice.Reopen: boolean;
 begin
   Stop;
   Result := Start;
+end;
+
+procedure TAudioInputDevice.Tend;
+begin
 end;
 
 procedure TAudioInputDevice.LinkCaptureBuffer(ChannelIndex: integer; Sound: TCaptureBuffer);
@@ -1056,6 +1090,7 @@ begin
       if Device.WasLost then
         Log.LogStatus('InputDevice "' + Device.Name + '" is back', 'WatchMics');
       Device.WasLost := false;
+      Device.Tend;
       Continue;
     end;
     if not Device.WasLost then
@@ -1071,6 +1106,25 @@ begin
       Device.WasLost := false;
       Log.LogStatus('InputDevice "' + Device.Name + '" is back', 'WatchMics');
     end;
+  end;
+end;
+
+function TAudioInputProcessor.MicGuessed(Player: integer): boolean;
+const
+  SHOW = 8000;
+var
+  I, C: integer;
+  Device: TAudioInputDevice;
+begin
+  Result := false;
+  for I := 0 to High(DeviceList) do
+  begin
+    Device := DeviceList[I];
+    if not Assigned(Device) or Device.WasLost or (Device.Guessed = 0) or (SDL_GetTicks - Device.Guessed > SHOW) then
+      Continue;
+    for C := 0 to High(Ini.InputDeviceConfig[Device.CfgIndex].ChannelToPlayerMap) do
+      if Ini.InputDeviceConfig[Device.CfgIndex].ChannelToPlayerMap[C] = Player + 1 then
+        Exit(true);
   end;
 end;
 

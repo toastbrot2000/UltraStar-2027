@@ -29,7 +29,7 @@ All changes: [CHANGES.md](docs/CHANGES.md).
 ### Why this version exists
 I'm a product manager, studied business informatics, and I'm an UltraStar power user. The original does the core job well. I changed it where my friends' and my own experience called for it, so that it works for a group.
 
-I wasn't afraid to remove features that my friends and I never used. I'm not a fan of bloat, which is also why I reworked the settings completely. I prefer opinionated software that just works over software that lets you change everything. What I left out and why is in [SCOPE.md](docs/SCOPE.md).
+I wasn't afraid to remove features that my friends and I never used. I'm not a fan of bloat, which is also why I reworked the settings completely. I prefer opinionated software that just works over software that lets you change everything. I'm trying to make UltraStar more accessible and fun for non-technical people. What I left out and why is in [SCOPE.md](docs/SCOPE.md).
 
 If that's not for you at all, have a look at [UltraStar Community Edition](https://github.com/UltraStar-CE/USCE). The great people there took a different approach. And if I removed a feature that matters to you and was just too dumb to see why, please open an issue.
 

@@ -320,6 +320,9 @@ test('guessing: wrong, ended and blocked look the same, and stop early', async (
   // IPv6: one /48 counts as one network
   for (let i = 0; i < 20; i++) await typed(w, '/' + wrong, '2001:db8:5:' + i.toString(16) + '::1');
   assert.equal((await typed(w, '/' + code, '2001:db8:5:ff::1')).status, 404);
+  // a hard ceiling for everybody
+  for (let i = 0; i < 300; i++) await typed(w, '/' + wrong, '10.6.' + i + '.1');
+  assert.equal((await typed(w, '/' + code, '10.7.0.1')).status, 404, 'nobody after 300');
   // what cannot be a code is not looked up and costs nothing
   assert.equal((await typed(w, '/j?c=hello', '10.5.0.1')).status, 404);
   // a quarter of an hour later it counts anew

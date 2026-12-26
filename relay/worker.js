@@ -37,7 +37,8 @@ const CODE_HOURS = 12;          // at most; a code ends with its room anyway
 const MISS_WINDOW_MS = 15 * 60000;
 const MAX_MISSES_EACH = 6;
 const MAX_MISSES_WIDE = 20;     // a whole IPv4 /24 or IPv6 /48 together
-const MAX_MISSES_ALL = 60;
+const MAX_MISSES_ALL = 60;      // then only networks without a miss still get a try
+const MAX_MISSES_HARD = 300;    // then nobody, until the window ends: the QR code still works
 const GUEST = /^[0-9a-f]{32}$/;
 
 const PAGE_POLICY = "default-src 'none'; img-src 'self' data:; font-src 'self'; connect-src 'self'; " +
@@ -317,7 +318,9 @@ export class Codes {
     // too many wrong tries from here or its network: nothing is looked up, the answer stays the same.
     // Too many from everybody: only networks that have not missed yet still get a try,
     // so that guessers cannot lock out the guests who type their code right
-    if (mine >= MAX_MISSES_EACH || near >= MAX_MISSES_WIDE || (t.all >= MAX_MISSES_ALL && near > 0)) return plain(404);
+    // Above a hard ceiling nothing is looked up for anybody; this also bounds what is stored.
+    if (t.all >= MAX_MISSES_HARD || mine >= MAX_MISSES_EACH || near >= MAX_MISSES_WIDE ||
+      (t.all >= MAX_MISSES_ALL && near > 0)) return plain(404);
     const entry = code ? await this.state.storage.get('c:' + code) : undefined;
     if (entry && entry.until > Date.now()) return json({ room: entry.room, guest: entry.guest });
     if (entry) await this.state.storage.delete(['c:' + code, 'r:' + entry.room]);

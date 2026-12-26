@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -43,6 +44,13 @@ interface
 
 {$I switches.inc}
 
+uses
+  UPath;
+
+// kbit per second of the whole file, read from its first bytes; 0 = unknown.
+// A still picture needs far less than a moving one.
+function VideoDataRate(const Name: IPath): integer;
+
 implementation
 
 uses
@@ -63,10 +71,8 @@ uses
   UIni,
   ULog,
   UMusic,
-  UGraphicClasses,
   UGraphic,
-  URenderer,
-  UPath;
+  URenderer;
 
 {$IF DEFINED(cpuarm)}
     // RGBA asm was added with b32a42295ad7b254f9662082d799c0aae2071c2e
@@ -119,7 +125,6 @@ type
     fTexWidth, fTexHeight: cardinal;
     fScaledWidth, fScaledHeight: cardinal;
     fSwScaleContext: PSwsContext;
-    fScreen:          integer; //actual screen to draw on
 
     fPosX:    double;
     fPosY:    double;
@@ -166,8 +171,6 @@ type
     procedure SetPosition(Time: real);
     function GetPosition: real;
 
-    procedure SetScreen(Screen: integer);
-    function GetScreen(): integer;
 
     procedure SetScreenPosition(X, Y, Z: double);
     procedure GetScreenPosition(var X, Y, Z: double);
@@ -198,6 +201,7 @@ type
      procedure SetReflectionSpacing(Spacing: double);
      function GetReflectionSpacing(): double;
 
+     function Prepare(Time: real; Budget: cardinal): boolean;
      procedure GetFrame(Time: Extended);
      procedure Draw();
   end;
@@ -398,6 +402,34 @@ end;
 destructor TVideo_FFmpeg.Destroy;
 begin
   Close();
+end;
+
+function VideoDataRate(const Name: IPath): integer;
+var
+  Context: PAVFormatContext;
+  Stream: PAVStream;
+  F: TSearchRec;
+  Seconds: double;
+begin
+  Result := 0;
+  if SysUtils.FindFirst(Name.ToNative, faAnyFile, F) <> 0 then
+    Exit;
+  SysUtils.FindClose(F);
+  Context := nil;
+  if FFmpegCore.AVFormatOpenInput(@Context, PAnsiChar(UTF8ToAnsi(Name.ToUTF8))) <> 0 then
+    Exit;
+  Seconds := 0;
+  if Context^.nb_streams > 0 then
+  begin
+    Stream := Context^.streams^;
+    if Stream^.duration > 0 then
+      Seconds := Stream^.duration * av_q2d(Stream^.time_base);
+  end;
+  if (Seconds <= 0) and (Context^.duration > 0) then
+    Seconds := Context^.duration / AV_TIME_BASE;
+  FFmpegCore.AVFormatCloseInput(@Context);
+  if Seconds > 0 then
+    Result := Round(F.Size * 8 / 1000 / Seconds);
 end;
 
 function TVideo_FFmpeg.Open(const FileName : IPath): boolean;
@@ -651,7 +683,6 @@ begin
   fLoop := false;
   fLoopTime := 0;
 
-  fScreen := 1;
 
   fPosX := 0;
   fPosY := 0;
@@ -834,6 +865,24 @@ begin
   Result := true;
 end;
 
+function TVideo_FFmpeg.Prepare(Time: real; Budget: cardinal): boolean;
+var
+  Since: cardinal;
+begin
+  Result := true;
+  if not fOpened or fFrameTexValid then
+    Exit;
+  Since := SDL_GetTicks;
+  repeat
+    // the end of the video
+    if not DecodeFrame() then
+      Exit;
+    if fFrameTime >= Time - 1.5 * fFrameDuration then
+      Exit;
+  until SDL_GetTicks - Since >= Budget;
+  Result := false;
+end;
+
 procedure TVideo_FFmpeg.GetFrame(Time: Extended);
 var
   errnum: Integer;
@@ -877,10 +926,6 @@ begin
     // check if time has reached the next frame
     if (TimeDiff < fFrameDuration) then
     begin
-      {$ifdef DebugFrames}
-      // frame delay debug display
-      GoldenRec.Spawn(200,15,1,16,0,-1,ColoredStar,$00ff00);
-      {$endif}
 
       {$IFDEF DebugDisplay}
       DebugWriteln('not getting new frame' + sLineBreak +
@@ -909,10 +954,6 @@ begin
   // Note: We assume that fFrameDuration is the length of one frame.
   if (TimeDiff >= Max(fFrameDuration, SKIP_FRAME_DIFF)) then
   begin
-    {$IFDEF DebugFrames}
-    //frame drop debug display
-    GoldenRec.Spawn(200,55,1,16,0,-1,ColoredStar,$ff0000);
-    {$ENDIF}
     {$IFDEF DebugDisplay}
     DebugWriteln('skipping frames' + sLineBreak +
         'TimeBase:  '+inttostr(floor(fFrameDuration*1000)) + sLineBreak +
@@ -989,10 +1030,6 @@ begin
   if (not fFrameTexValid) then
     fFrameTexValid := true;
 
-  {$ifdef DebugFrames}
-  //frame decode debug display
-  GoldenRec.Spawn(200, 35, 1, 16, 0, -1, ColoredStar, $ffff00);
-  {$endif}
 
   {$IFDEF VideoBenchmark}
   Log.BenchmarkEnd(16);
@@ -1118,7 +1155,7 @@ begin
   GetVideoRect(ScreenRect, TexRect);
 
   Renderer.SetScissorRect(
-    round(fPosX*VertexW + (ScreenWPerScreen)*(fScreen-1)),
+    round(fPosX*VertexW),
     round((RenderH-fPosY-fHeight)*VertexH),
     round(fWidth*VertexW),
     round(fHeight*VertexH)
@@ -1259,16 +1296,6 @@ end;
 function  TVideo_FFmpeg.GetPosition: real;
 begin
   Result := fFrameTime;
-end;
-
-procedure TVideo_FFmpeg.SetScreen(Screen: integer);
-begin
-  fScreen := Screen;
-end;
-
-function TVideo_FFmpeg.GetScreen(): integer;
-begin
-  Result := fScreen;
 end;
 
 

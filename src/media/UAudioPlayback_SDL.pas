@@ -21,6 +21,9 @@
  *
  * $URL: svn://basisbit@svn.code.sf.net/p/ultrastardx/svn/trunk/src/media/UAudioPlayback_SDL.pas $
  * $Id: UAudioPlayback_SDL.pas 2475 2010-06-10 18:27:53Z brunzelchen $
+ *
+ * UltraStar 2027: reopening a lost output device (CheckOutputDevice) is taken over
+ * from UltraStar Deluxe pull request #1533 by basisbit, commit c3a953b8, GPL-2.0-or-later.
  *}
 
 unit UAudioPlayback_SDL;
@@ -113,7 +116,7 @@ begin
 
   LogSDLAudioInfo(false);
 
-  SampleBufferSize := IAudioOutputBufferSizeVals[Ini.AudioOutputBufferSizeIndex];
+  SampleBufferSize := Ini.AudioOutputBufferSize;
   if (SampleBufferSize <= 0) then
   begin
     // Automatic setting default

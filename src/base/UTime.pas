@@ -61,12 +61,36 @@ type
     function GetClock(): real; virtual; abstract;
   end;
 
+  {*
+   * Follows a sound that clicks once per second. The position of a sound is only
+   * known roughly and starts again when the sound repeats, so the time comes from
+   * the system clock. It is corrected where a pass ends, never on the way: what
+   * moves with it has the same speed from one side to the other.
+   *}
+  TPulseClock = class
+    private
+      fOffset: double;     // sound minus clock
+      fErrors: array of double;
+      fCount: integer;
+      fSound: double;      // the last position
+      fStart, fBegan: double; // of the sound, of this pass
+      fTime, fEdge: double; // where this pass began
+      fRunning, fReady: boolean;
+      function Middle: double;
+    public
+      procedure Reset;
+      // Clock and Sound in seconds; -0.5..0.5 around the click that is heard Late seconds later
+      function Follow(Clock, Sound, Late: double): double;
+      property Ready: boolean read fReady; // the sound was heard long enough
+  end;
+
+function PreciseTime: double; // seconds, of the system clock
+
 procedure CountSkipTimeSet;
 procedure CountSkipTime;
 
 var
   USTime:       TTime;
-  VideoBGTimer: TRelativeTimer;
 
   TimeNew:     int64;
   TimeOld:     int64;
@@ -75,6 +99,7 @@ var
 implementation
 
 uses
+  Math,
   sdl2,
   UCommon;
   
@@ -101,6 +126,103 @@ begin
   TimeOld  := TimeNew;
   TimeNew  := SDL_GetTicks();
   TimeSkip := (TimeNew-TimeOld) / cSDLCorrectionRatio;
+end;
+
+function PreciseTime: double;
+begin
+  Result := SDL_GetPerformanceCounter / SDL_GetPerformanceFrequency;
+end;
+
+{**
+ * TPulseClock
+ **}
+
+const
+  PULSE_SETTLE = 0.6; // s until the first guess is good enough
+
+procedure TPulseClock.Reset;
+begin
+  fRunning := false;
+  fReady := false;
+  fCount := 0;
+  fEdge := -1e9;
+  fSound := -1;
+end;
+
+// a single picture that came late does not count
+function TPulseClock.Middle: double;
+var
+  I, K: integer;
+  E: double;
+begin
+  Result := 0;
+  if fCount = 0 then
+    Exit;
+  for I := 1 to fCount - 1 do
+  begin
+    E := fErrors[I];
+    K := I;
+    while (K > 0) and (fErrors[K - 1] > E) do
+    begin
+      fErrors[K] := fErrors[K - 1];
+      Dec(K);
+    end;
+    fErrors[K] := E;
+  end;
+  Result := fErrors[fCount div 2];
+  fCount := 0;
+end;
+
+function TPulseClock.Follow(Clock, Sound, Late: double): double;
+var
+  E, Before: double;
+begin
+  // it has begun, and it goes on
+  if (Sound > 0) and (Sound <> fSound) then
+  begin
+    if not fRunning then
+    begin
+      fRunning := true;
+      fOffset := Sound - Clock;
+      fStart := Clock;
+      fTime := Clock + fOffset - Late;
+    end;
+    // it repeats after whole seconds
+    E := Sound - Clock - fOffset;
+    E := E - Floor(E + 0.5);
+    if fCount < 1000 then
+    begin
+      if fCount > High(fErrors) then
+        SetLength(fErrors, fCount + 250);
+      fErrors[fCount] := E;
+      Inc(fCount);
+    end;
+  end;
+  fSound := Sound;
+  if not fRunning then
+    Exit(0);
+
+  if not fReady and (Clock - fStart >= PULSE_SETTLE) then
+  begin
+    fOffset := fOffset + Middle;
+    fReady := true;
+    fBegan := Clock;
+  end;
+
+  Before := fTime;
+  fTime := Clock + fOffset - Late;
+  // the other side: half a second before the next click
+  if fReady and (Floor(fTime + 0.5) > Floor(Before + 0.5)) and (Clock - fBegan > 0.5) then
+  begin
+    fEdge := Floor(fTime + 0.5) - 0.5;
+    fOffset := fOffset + Middle;
+    fTime := Clock + fOffset - Late;
+    fBegan := Clock;
+  end;
+  // the sound was late: waits at the side, never back over the edge
+  if fReady and (fTime < fEdge) and (Clock - fBegan < 0.6) then
+    Exit(-0.5);
+  Result := fTime - Floor(fTime + 0.5);
 end;
 
 {**

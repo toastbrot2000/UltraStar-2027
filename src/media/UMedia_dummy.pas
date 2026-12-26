@@ -102,11 +102,9 @@ type
       function Finished: boolean;
       function Length: real;
 
-      function OpenSound(const Filename: IPath): TAudioPlaybackStream;
       function OpenSoundBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
-      procedure CloseSound(var PlaybackStream: TAudioPlaybackStream);
-      procedure PlaySound(stream: TAudioPlaybackStream);
-      procedure StopSound(stream: TAudioPlaybackStream);
+      procedure PlaySound(Sound: TSoundEffect);
+      function OpenTrack(const Filename: IPath): TAudioPlaybackStream;
 
       function CreateVoiceStream(FormatInfo: TAudioFormatInfo): TAudioVoiceStream;
       function CreatePlaybackStreamForSource(SourceStream: TAudioSourceStream): TAudioPlaybackStream;
@@ -126,8 +124,6 @@ type
       procedure SetPosition(Time: real);
       function GetPosition: real;
 
-      procedure SetScreen(Screen: integer);
-      function GetScreen(): integer;
 
       procedure SetScreenPosition(X, Y, Z: double);
       procedure GetScreenPosition(var X, Y, Z: double);
@@ -155,9 +151,9 @@ type
       function GetReflectionSpacing(): double;
 
       procedure GetFrame(Time: Extended);
+      function Prepare(Time: real; Budget: cardinal): boolean;
       procedure Draw();
 
-      property Screen: integer read GetScreen;
       property Width: double read GetWidth write SetWidth;
       property Height: double read GetHeight write SetWidth;
       property Alpha: double read GetAlpha write SetAlpha;
@@ -168,7 +164,7 @@ type
       property Position: real read GetPosition write SetPosition;
     end;
 
-    TVideoPlayback_Dummy = class( TInterfacedObject, IVideoPlayback, IVideoVisualization )
+    TVideoPlayback_Dummy = class( TInterfacedObject, IVideoPlayback )
     public
       constructor Create();
       function GetName: string;
@@ -366,25 +362,17 @@ begin
   Result := 60;
 end;
 
-function TAudio_Dummy.OpenSound(const Filename: IPath): TAudioPlaybackStream;
-begin
- Result := nil;
-end;
-
 function TAudio_Dummy.OpenSoundBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
 begin
  Result := nil;
 end;
 
-procedure TAudio_Dummy.CloseSound(var PlaybackStream: TAudioPlaybackStream);
+function TAudio_Dummy.OpenTrack(const Filename: IPath): TAudioPlaybackStream;
 begin
+  Result := nil;
 end;
 
-procedure TAudio_Dummy.PlaySound(stream: TAudioPlaybackStream);
-begin
-end;
-
-procedure TAudio_Dummy.StopSound(stream: TAudioPlaybackStream);
+procedure TAudio_Dummy.PlaySound(Sound: TSoundEffect);
 begin
 end;
 
@@ -431,15 +419,6 @@ begin
 end;
 
 function TVideo_Dummy.GetPosition: real;
-begin
-  Result := 0;
-end;
-
-procedure TVideo_Dummy.SetScreen(Screen: integer);
-begin
-end;
-
-function TVideo_Dummy.GetScreen(): integer;
 begin
   Result := 0;
 end;
@@ -524,6 +503,11 @@ end;
 function TVideo_Dummy.GetReflectionSpacing(): double;
 begin
   Result := 0;
+end;
+
+function TVideo_Dummy.Prepare(Time: real; Budget: cardinal): boolean;
+begin
+  Result := true;
 end;
 
 procedure TVideo_Dummy.GetFrame(Time: Extended);

@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -40,11 +41,10 @@ uses
   UDisplay,
   UIni,
   ULog,
-  ULyrics,
   UMusic,
   URecord,
+  UReview,
   UScreenSingController,
-  UScreenJukebox,
   USong,
   UTime;
 
@@ -146,36 +146,33 @@ const
   MAX_SONG_LINE_BONUS = 1000; // max. achievable line bonus per song
 
 procedure Sing(Screen: TScreenSingController);
-procedure NewSentence(CP: integer; Screen: TScreenSingController);
-procedure NewBeatClick(Screen: TScreenSingController);  // executed when on then new beat for click
+procedure NewSentence(CP: integer);
 procedure NewBeatDetect(Screen: TScreenSingController); // executed when on then new beat for detection
 procedure NewNote(CP: integer; Screen: TScreenSingController);       // detect note
 function  GetMidBeat(Time: real): real;
 function  GetTimeFromBeat(Beat: integer; SelfSong: TSong = nil): real;
 
-procedure SingJukebox(Screen: TScreenJukebox);
+
+var
+  // only for test scripts: somebody sings, some notes wrong or late
+  TestSinging: boolean = false;
 
 implementation
 
 uses
   Math,
   StrUtils,
-  UCatCovers,
   UCommandLine,
   UCommon,
   UConfig,
   UDataBase,
   UGraphic,
-  UGraphicClasses,
   UJoystick,
   ULanguage,
-  UParty,
   UPathUtils,
   UPlatform,
   UPlaylist,
-  USkins,
-  USongs,
-  UThemes;
+  USongs;
 
 procedure TPlayer.SetScore(newScore: real);
 begin
@@ -292,46 +289,15 @@ begin
     // clean player note if there is a new line
     // (optimization on halfbeat time)
     if CurrentSong.Tracks[TrackIndex].CurrentLine <> LyricsState.OldLine then
-      NewSentence(TrackIndex, Screen);
+      NewSentence(TrackIndex);
   end; // for CountGr
-
-  // make some operations on clicks
-  if {(LyricsState.CurrentBeatC >= 0) and }(LyricsState.OldBeatC <> LyricsState.CurrentBeatC) then
-    NewBeatClick(Screen);
 
   // make some operations when detecting new voice pitch
   if (LyricsState.CurrentBeatD >= 0) and (LyricsState.OldBeatD <> LyricsState.CurrentBeatD) then
     NewBeatDetect(Screen);
 end;
 
-procedure SingJukebox(Screen: TScreenJukebox);
-var
-  Count:   integer;
-  CountGr: integer;
-  CP:      integer;
-begin
-  LyricsState.UpdateBeats();
-
-  // sentences routines
-  for CountGr := 0 to 0 do //High(Tracks)
-  begin;
-    CP := CountGr;
-    // old parts
-    LyricsState.OldLine := CurrentSong.Tracks[CP].CurrentLine;
-
-    // choose current parts
-    for Count := 0 to CurrentSong.Tracks[CP].High do
-    begin
-      if LyricsState.CurrentBeat >= CurrentSong.Tracks[CP].Lines[Count].StartBeat then
-        CurrentSong.Tracks[CP].CurrentLine := Count;
-    end;
-  end; // for CountGr
-
-  // on sentence change...
-  Screen.onSentenceChange(CurrentSong.Tracks[0].CurrentLine);
-end;
-
-procedure NewSentence(CP: integer; Screen: TScreenSingController);
+procedure NewSentence(CP: integer);
 var
   I: integer;
 begin
@@ -346,43 +312,6 @@ begin
     end;
   end;
 
-  Screen.onSentenceChange(CP, CurrentSong.Tracks[CP].CurrentLine)
-end;
-
-procedure NewBeatClick;
-var
-  Count: integer;
-begin
-  // beat click
-
-  if not (CurrentSong.isDuet) or (PlayersPlay = 1) then
-  begin
-  if ((Ini.BeatClick = 1) and
-    ((LyricsState.CurrentBeatC + USong.DEFAULT_RESOLUTION + CurrentSong.Tracks[0].NotesGAP) mod USong.DEFAULT_RESOLUTION = 0)) then
-    begin
-      AudioPlayback.PlaySound(SoundLib.Click);
-    end;
-
-    for Count := 0 to CurrentSong.Tracks[0].Lines[CurrentSong.Tracks[0].CurrentLine].HighNote do
-    begin
-      //basisbit todo
-      if (CurrentSong.Tracks[0].Lines[CurrentSong.Tracks[0].CurrentLine].Notes[Count].StartBeat = LyricsState.CurrentBeatC) then
-      begin
-        // click assist
-        if Ini.ClickAssist = 1 then
-          AudioPlayback.PlaySound(SoundLib.Click);
-
-        // drum machine
-        (*
-        TempBeat := LyricsState.CurrentBeat; // + 2;
-        if (TempBeat mod 8 = 0) then Music.PlayDrum;
-        if (TempBeat mod 8 = 4) then Music.PlayClap;
-        //if (TempBeat mod 4 = 2) then Music.PlayHihat;
-        if (TempBeat mod 4 <> 0) then Music.PlayHihat;
-        *)
-      end;
-    end;
-  end;
 end;
 
 procedure NewBeatDetect(Screen: TScreenSingController);
@@ -512,10 +441,21 @@ begin
 
         // analyze buffer
         CurrentSound.AnalyzeBuffer;
+        if TestSinging and NoteAvailable then
+        begin
+          CurrentSound.Tone := CurrentLineFragment.Tone;
+          LineFragmentIndex := (CurrentLineFragment.StartBeat * 7 + PlayerIndex * 5) mod 11;
+          if LineFragmentIndex < PlayerIndex + 1 then
+            CurrentSound.Tone := CurrentSound.Tone + 3 - 6 * Ord(Odd(CurrentLineFragment.StartBeat));
+          CurrentSound.ToneValid := (LineFragmentIndex <> 10) or (ActualBeat > CurrentLineFragment.StartBeat + 1);
+        end;
 
         // add some noise
         // TODO: do we need this?
         //LyricsState.Tone := LyricsState.Tone + Round(Random(3)) - 1;
+
+        if NoteAvailable and not CurrentSound.ToneValid then
+          Review.Beat(PlayerIndex, ActualBeat, bsSilent);
 
         // add note if possible
         if (CurrentSound.ToneValid and NoteAvailable) then
@@ -543,11 +483,7 @@ begin
               // half size notes patch
               NoteHit := false;
               ActualTone := CurrentSound.Tone;
-              if (ScreenSong.Mode = smNormal) or
-                ((ScreenSong.Mode = smMedley) and not Party.bPartyGame) then
-                Range := 2 - Player[PlayerIndex].Level
-              else
-                Range := 2 - Ini.Difficulty;
+              Range := 2 - Player[PlayerIndex].Level;
 
               // check if the player hit the correct tone within the tolerated range
               if (Abs(CurrentLineFragment.Tone - CurrentSound.Tone) <= Range) or (CurrentLineFragment.NoteType = ntRap) or (CurrentLineFragment.NoteType = ntRapGolden) then
@@ -580,6 +516,10 @@ begin
               end;
             end; // operation
           end; // for
+          if NoteHit then
+            Review.Beat(PlayerIndex, ActualBeat, bsHit, ActualTone)
+          else
+            Review.Beat(PlayerIndex, ActualBeat, bsMissed, ActualTone);
 
           // check if we have to add a new note or extend the note's length
           if (SentenceDetected = SentenceMax) then

@@ -104,15 +104,13 @@ type
       function  Length: real;
 
       // Sounds
-      function OpenSound(const Filename: IPath): TAudioPlaybackStream;
       function OpenSoundBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
-      procedure PlaySound(Stream: TAudioPlaybackStream);
-      procedure StopSound(Stream: TAudioPlaybackStream);
+      procedure PlaySound(Sound: TSoundEffect);
+      function OpenTrack(const Filename: IPath): TAudioPlaybackStream;
 
       // Equalizer
       procedure GetFFTData(var Data: TFFTData);
 
-      // Interface for Visualizer
       function GetPCMData(var Data: TPCMData): Cardinal;
       function GetFormatInfo(): TAudioFormatInfo;
 
@@ -136,6 +134,7 @@ type
       procedure SetLoop(Enabled: boolean); override;
     public
       constructor Create(Buffer: TStream; Format: TAudioFormatInfo);
+      destructor Destroy; override;
       function ReadData(Buffer: PByte; BufferSize: integer): integer; override;
       function GetAudioFormatInfo(): TAudioFormatInfo; override;
       procedure Close(); override;
@@ -206,17 +205,13 @@ begin
     Result := false;
     Exit;
   end;
-  if (Ini.ReplayGain = 1) then
-    MusicStream.ReplayGainEnabled := true;
+  MusicStream.ReplayGainEnabled := true;
 
   if assigned(FilenameKaraoke) then
     KaraokeMusicStream := OpenStream(FilenameKaraoke);
 
   if assigned(KaraokeMusicStream) then
-  begin
-    if (Ini.ReplayGain = 1) then
-      KaraokeMusicStream.ReplayGainEnabled := true;
-  end;
+    KaraokeMusicStream.ReplayGainEnabled := true;
 
   FOverallVolume := Ini.AudioVolume / 100;
   FVocalsShare := Ini.VocalsVolume / 100;
@@ -244,22 +239,6 @@ function TAudioPlaybackBase.OpenDecodeStream(const Filename: IPath): TAudioDecod
 var
   i: integer;
 begin
-  // If MIDI emulation is enabled, avoid letting generic audio decoders
-  // open .mid/.midi files as PCM. These files should be handled by the
-  // MIDI subsystem (MidiFile/MidiOut) so that our MidiEmu receives events.
-  {$IFDEF UseMidiEmu}
-  try
-    if (LowerCase(ExtractFileExt(Filename.ToNative)) = '.mid') or
-       (LowerCase(ExtractFileExt(Filename.ToNative)) = '.midi') then
-    begin
-      Log.LogInfo('Skipping generic audio decoder for MIDI file (using MidiEmu): ' + Filename.ToNative, 'TAudioPlaybackBase.OpenDecodeStream');
-      Result := nil;
-      Exit;
-    end;
-  except
-    // ignore any exception from ExtractFileExt and continue
-  end;
-  {$ENDIF}
   for i := 0 to AudioDecoders.Count-1 do
   begin
     Result := IAudioDecoder(AudioDecoders[i]).Open(Filename);
@@ -313,6 +292,13 @@ begin
   Result := PlaybackStream;
 end;
 
+function TAudioPlaybackBase.OpenTrack(const Filename: IPath): TAudioPlaybackStream;
+begin
+  Result := OpenStream(Filename);
+  if assigned(Result) then
+    Result.ReplayGainEnabled := true;
+end;
+
 function TAudioPlaybackBase.OpenStreamBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
 var
   PlaybackStream: TAudioPlaybackStream;
@@ -354,7 +340,6 @@ end;
 procedure TAudioPlaybackBase.ToggleKaraoke;
 var
   TargetPercent: integer;
-  VolumeChanged: boolean;
 begin
   if not assigned(KaraokeMusicStream) then
     Exit;
@@ -364,12 +349,10 @@ begin
   else
     TargetPercent := 100;
 
-  VolumeChanged := Ini.VocalsVolume <> TargetPercent;
   Ini.VocalsVolume := TargetPercent;
   SetVocalsBalance(TargetPercent / 100);
 
-  if VolumeChanged then
-    Ini.Save;
+  Ini.SaveValue('Sound', 'VocalsVolume', IntToStr(TargetPercent));
 end;
 
 procedure TAudioPlaybackBase.Stop;
@@ -575,26 +558,14 @@ begin
     Result := KaraokeMusicStream.GetAudioFormatInfo();
 end;
 
-function TAudioPlaybackBase.OpenSound(const Filename: IPath): TAudioPlaybackStream;
-begin
-  Result := OpenStream(Filename);
-end;
-
 function TAudioPlaybackBase.OpenSoundBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
 begin
   Result := OpenStreamBuffer(Buffer, Format);
 end;
 
-procedure TAudioPlaybackBase.PlaySound(stream: TAudioPlaybackStream);
+procedure TAudioPlaybackBase.PlaySound(Sound: TSoundEffect);
 begin
-  if assigned(stream) then
-    stream.Play();
-end;
-
-procedure TAudioPlaybackBase.StopSound(stream: TAudioPlaybackStream);
-begin
-  if assigned(stream) then
-    stream.Stop();
+  Sound.Play;
 end;
 
 procedure TAudioPlaybackBase.ClearOutputDeviceList();
@@ -620,8 +591,15 @@ end;
 
 constructor TAudioBufferSourceStream.Create(Buffer: TStream; Format: TAudioFormatInfo);
 begin
+  inherited Create;
   fStream := Buffer;
   fFormat := Format.Copy;
+end;
+
+destructor TAudioBufferSourceStream.Destroy;
+begin
+  fFormat.Free;
+  inherited;
 end;
 
 function TAudioBufferSourceStream.IsEOF(): boolean;

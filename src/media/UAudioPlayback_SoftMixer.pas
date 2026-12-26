@@ -509,15 +509,16 @@ procedure TGenericPlaybackStream.Stop();
 var
   Mixer: TAudioMixerStream;
 begin
-  if (Status = ssStopped) then
-    Exit;
+  if (Status <> ssStopped) then
+  begin
+    Status := ssStopped;
+    // stop fading
+    FadeInTime := 0;
 
-  Status := ssStopped;
-  // stop fading
-  FadeInTime := 0;
+    LastReadSize := 0;
+  end;
 
-  LastReadSize := 0;
-  
+  // also if the end of the file has stopped it: the mixer may be reading right now
   Mixer := Engine.GetMixer();
   if (Mixer <> nil) then
     Mixer.RemoveStream(Self);
@@ -665,21 +666,18 @@ begin
       SourceSize := SourceStream.ReadData(
           @SourceBuffer[SourceBufferCount], SourceBufferSize-SourceBufferCount);
 
-      // end-of-file reached -> stop playback
-      if (SourceStream.EOF) then
-      begin
-        if (Loop) then
-          SourceStream.Position := 0
-        else
-          Stop();
-      end;
+      if (SourceStream.EOF) and Loop then
+        SourceStream.Position := 0;
 
       // break on error (-1) or if no data is available (0), e.g. while seeking
       if (SourceSize <= 0) then
       begin
         // if we do not have data -> exit
-        if (SourceBufferCount = 0) then
+        if (SampleBufferCount = 0) then
         begin
+          // the end of the file, and everything before it was played
+          if (SourceStream.EOF) and not Loop then
+            Stop();
           FlushBuffers();
           Exit;
         end;

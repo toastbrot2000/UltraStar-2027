@@ -450,8 +450,7 @@ begin
     SampleFormat
   );
   fBytesPerSample := av_get_bytes_per_sample(PackedSampleFormat) * NumChannels;
-  if (Ini.ReplayGain = 1) then
-    ParseReplayGain();
+  ParseReplayGain();
   fPacketQueue := TPacketQueue.Create();
 
   // finally start the decode thread

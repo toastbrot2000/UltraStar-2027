@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -57,6 +58,8 @@ type
   TDelayArray       = array[0..NumHalftones-1] of integer;
   TCorrelationArray = array[0..NumHalftones-1] of real;
 
+  TSmallIntDynArray = array of smallint;
+
   TCaptureBuffer = class
     private
       fVoiceStream: TAudioVoiceStream; // stream for voice passthrough
@@ -73,9 +76,12 @@ type
       fDecimationSum:      integer;
       fDecimationCount:    integer;
 
+      fRecording: TSmallIntDynArray; // what is analysed, for the sync screen
+      fRecorded:  integer;
+      fRecordOn:  boolean;
+
       function GetToneString: string; // converts a tone to its string representation;
 
-      procedure BoostBuffer(Buffer: PByteArray; Size: integer);
       procedure ProcessNewBuffer(Buffer: PByteArray; BufferSize: integer);
 
       procedure StartCapture(Format: TAudioFormatInfo);
@@ -110,6 +116,14 @@ type
       procedure AnalyzeBuffer;
       procedure LockAnalysisBuffer();
       procedure UnlockAnalysisBuffer();
+
+      // keeps everything that is analysed, up to a number of seconds
+      procedure StartRecording(Seconds: integer);
+      procedure StopRecording;
+      procedure Record_(const Samples: array of smallint);
+      function Recorded: integer;      // number of samples
+      function RecordRate: single;     // samples per second, 0 = the microphone is closed
+      function Recording: TSmallIntDynArray;
 
       function MaxSampleVolume: single;
       property ToneString: string READ GetToneString;
@@ -146,6 +160,7 @@ type
     public
       Sound:  array of TCaptureBuffer; // sound-buffers for every player
       DeviceList: array of TAudioInputDevice;
+      Fake: boolean; // devices of a test, see UTestScript
 
       constructor Create;
       destructor Destroy; override;
@@ -314,7 +329,6 @@ var
   i, j:         integer;
 begin
   // apply software boost
-  BoostBuffer(Buffer, BufferSize);
 
   // voice passthrough (send data to playback-device)
   if (assigned(fVoiceStream)) then
@@ -350,6 +364,16 @@ begin
     SampleCount := j;
   end;
 
+  if fRecordOn and (SampleCount > 0) then
+  begin
+    LockAnalysisBuffer();
+    try
+      Record_(Slice(Samples^, SampleCount));
+    finally
+      UnlockAnalysisBuffer();
+    end;
+  end;
+
   // check if we have more new samples than we can store
   SampleOffset := 0;
   if (SampleCount > Length(AnalysisBuffer)) then
@@ -377,15 +401,6 @@ begin
     UnlockAnalysisBuffer();
   end;
 
-  // save capture-data to BufferLong if enabled
-  if (Ini.SavePlayback = 1) then
-  begin
-    // this is just for debugging (approx 15MB per player for a 3min song!!!)
-    // For an in-game replay-mode we need to compress data so we do not
-    // waste that much memory. Maybe ogg-vorbis with voice-preset in fast-mode?
-    // Or we could use a faster but not that efficient lossless compression.
-    LogBuffer.Write(Buffer^, BufferSize);
-  end;
 end;
 
 procedure TCaptureBuffer.AnalyzeBuffer;
@@ -393,7 +408,6 @@ var
   Volume:      single;
   MaxVolume:   single;
   SampleIndex: integer;
-  Threshold:   single;
 begin
   ToneValid := false;
   ToneAbs := -1;
@@ -411,10 +425,8 @@ begin
          MaxVolume := Volume;
     end;
 
-    Threshold := IThresholdVals[Ini.ThresholdIndex];
-
     // check if signal has an acceptable volume (ignore background-noise)
-    if MaxVolume >= Threshold then
+    if MaxVolume >= Ini.MicThreshold then
     begin
       // analyse the current voice pitch
       //ToneValid := AnalyzePitch(PDA_AMDF);
@@ -553,6 +565,56 @@ begin
   Result := Correlation;
 end;
 
+procedure TCaptureBuffer.StartRecording(Seconds: integer);
+begin
+  LockAnalysisBuffer();
+  SetLength(fRecording, Seconds * 96000);
+  fRecorded := 0;
+  fRecordOn := true;
+  UnlockAnalysisBuffer();
+end;
+
+procedure TCaptureBuffer.StopRecording;
+begin
+  LockAnalysisBuffer();
+  fRecordOn := false;
+  UnlockAnalysisBuffer();
+end;
+
+procedure TCaptureBuffer.Record_(const Samples: array of smallint);
+var
+  N: integer;
+begin
+  if not fRecordOn then
+    Exit;
+  N := Min(Length(Samples), Length(fRecording) - fRecorded);
+  if N <= 0 then
+    Exit;
+  Move(Samples[0], fRecording[fRecorded], N * SizeOf(smallint));
+  Inc(fRecorded, N);
+end;
+
+function TCaptureBuffer.Recorded: integer;
+begin
+  LockAnalysisBuffer();
+  Result := fRecorded;
+  UnlockAnalysisBuffer();
+end;
+
+function TCaptureBuffer.RecordRate: single;
+begin
+  Result := 0;
+  if Assigned(fAudioFormat) then
+    Result := fAudioFormat.SampleRate / Max(1, fAnalysisDecimation);
+end;
+
+function TCaptureBuffer.Recording: TSmallIntDynArray;
+begin
+  LockAnalysisBuffer();
+  Result := Copy(fRecording, 0, fRecorded);
+  UnlockAnalysisBuffer();
+end;
+
 function TCaptureBuffer.MaxSampleVolume: single;
 var
   lSampleIndex: integer;
@@ -586,46 +648,6 @@ begin
     Result := '-';
 end;
 
-procedure TCaptureBuffer.BoostBuffer(Buffer: PByteArray; Size: integer);
-var
-  i:            integer;
-  Value:        longint;
-  SampleCount:  integer;
-  SampleBuffer: PSmallIntArray; // buffer handled as array of samples
-  Boost:        byte;
-begin
-  // TODO: set boost per device
-  case Ini.MicBoost of
-    0:   Boost := 1;
-    1:   Boost := 2;
-    2:   Boost := 4;
-    3:   Boost := 8;
-    else Boost := 1;
-  end;
-
-  // at the moment we will boost SInt16 data only
-  if (AudioFormat.Format = asfS16) then
-  begin
-    // interpret buffer as buffer of bytes
-    SampleBuffer := PSmallIntArray(Buffer);
-    SampleCount := Size div AudioFormat.FrameSize;
-
-    // boost buffer
-    for i := 0 to SampleCount-1 do
-    begin
-      Value := SampleBuffer^[i] * Boost;
-
-      if Value > High(Smallint) then
-        Value := High(Smallint);
-
-      if Value < Low(Smallint) then
-        Value := Low(Smallint);
-
-      SampleBuffer^[i] := Value;
-    end;
-  end;
-end;
-
 procedure TCaptureBuffer.StartCapture(Format: TAudioFormatInfo);
 begin
   // free old audio-format info
@@ -640,11 +662,6 @@ begin
   fDecimationSum := 0;
   fDecimationCount := 0;
 
-  if (Ini.VoicePassthrough = 1) then
-  begin
-    // TODO: map odd players to the left and even players to the right speaker
-    fVoiceStream := AudioPlayback.CreateVoiceStream(fAudioFormat);
-  end;
 end;
 
 procedure TCaptureBuffer.StopCapture();

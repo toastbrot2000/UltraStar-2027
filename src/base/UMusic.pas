@@ -38,8 +38,7 @@ uses
   Classes,
   UTime,
   UBeatTimer,
-  UPath,
-  UWebcam;
+  UPath;
 
 type
   TAudioInputScanMode = (
@@ -89,15 +88,11 @@ type
    *)
   PLineFragment = ^TLineFragment;
   TLineFragment = record
-    Color:          integer;
     StartBeat:      integer;    // beat the fragment starts at
     Duration:       integer;    // duration in beats
     Tone:           integer;    // full range tone
     Text:           UTF8String; // text assigned to this fragment (a syllable, word, etc.)
     NoteType:       TNoteType;  // note-type: golden-note/freestyle etc.
-
-    IsMedley:       boolean; // just for editor
-    IsStartPreview: boolean; // just for editor
 
     private
     function GetEnd:integer;
@@ -398,8 +393,6 @@ type
       procedure SetPosition(Time: real);
       function GetPosition: real;
 
-      procedure SetScreen(Screen: integer);
-      function GetScreen(): integer;
 
       procedure SetScreenPosition(X, Y: double; Z: double = 0.0);
       procedure GetScreenPosition(var X, Y, Z: double);
@@ -431,11 +424,13 @@ type
       procedure SetReflectionSpacing(Spacing: double);
       function GetReflectionSpacing(): double;
 
+      // after SetPosition: decodes up to this time, at most so many ms; true = there.
+      // May run in a thread as long as nobody else uses this video.
+      function Prepare(Time: real; Budget: cardinal): boolean;
       procedure GetFrame(Time: Extended);
       procedure Draw();
 
 
-      property Screen: integer read GetScreen;
       property Width: double read GetWidth write SetWidth;
       property Height: double read GetHeight write SetHeight;
       property Alpha: double read GetAlpha write SetAlpha;
@@ -455,9 +450,25 @@ type
       function Open(const FileName : IPath): IVideo;
   end;
 
-  IVideoVisualization = Interface( IVideoPlayback )
-  ['{5AC17D60-B34D-478D-B632-EB00D4078017}']
+  // A short sound that is kept in memory. It starts at once, and a second
+  // one does not cut off the first.
+  TSoundEffect = class
+    private
+      fData: array[0..2] of TMemoryStream;
+      fVoices: array[0..2] of TAudioPlaybackStream;
+      fLast: integer;
+      fSince: cardinal;
+      procedure SetVolume(Volume: single);
+    public
+      Pause: cardinal; // ms until it may play again, for a key that is held down
+      constructor Create(const Filename: IPath); // WAV
+      destructor Destroy; override;
+      procedure Play;
+      procedure Stop;
+      property Volume: single write SetVolume;
   end;
+
+  // Which sound belongs to what, see "Sound" in docs/DESIGN.md
 
   IAudioPlayback = Interface( IGenericPlayback )
   ['{E4AE0B40-3C21-4DC5-847C-20A87E0DFB96}']
@@ -505,21 +516,14 @@ type
 
 
       // Sounds
-      // TODO:
-      // add a TMediaDummyPlaybackStream implementation that will
-      // be used by the TSoundLib whenever OpenSound() fails, so checking for
-      // nil-pointers is not neccessary anymore.
-      // PlaySound/StopSound will be removed then, OpenSound will be renamed to
-      // CreateSound.
-      function OpenSound(const Filename: IPath): TAudioPlaybackStream;
       function OpenSoundBuffer(Buffer: TStream; Format: TAudioFormatInfo): TAudioPlaybackStream;
-      procedure PlaySound(Stream: TAudioPlaybackStream);
-      procedure StopSound(Stream: TAudioPlaybackStream);
+      procedure PlaySound(Sound: TSoundEffect);
+      // a song beside the one that is open, the caller frees it
+      function OpenTrack(const Filename: IPath): TAudioPlaybackStream;
 
       // Equalizer
       procedure GetFFTData(var Data: TFFTData);
 
-      // Interface for Visualizer
       function GetPCMData(var Data: TPCMData): Cardinal;
       function GetFormatInfo(): TAudioFormatInfo;
 
@@ -592,48 +596,13 @@ type
       property DstFormatInfo: TAudioFormatInfo read fDstFormatInfo;
   end;
 
-(* TODO
-const
-  SOUNDID_START    = 0;
-  SOUNDID_BACK     = 1;
-  SOUNDID_SWOOSH   = 2;
-  SOUNDID_CHANGE   = 3;
-  SOUNDID_OPTION   = 4;
-  SOUNDID_CLICK    = 5;
-  LAST_SOUNDID = SOUNDID_CLICK;
-
-  BaseSoundFilenames: array[0..LAST_SOUNDID] of IPath = (
-    '%SOUNDPATH%/Common start.mp3',                 // Start
-    '%SOUNDPATH%/Common back.mp3',                  // Back
-    '%SOUNDPATH%/menu swoosh.mp3',                  // Swoosh
-    '%SOUNDPATH%/select music change music 50.mp3', // Change
-    '%SOUNDPATH%/option change col.mp3',            // Option
-    '%SOUNDPATH%/rimshot022b.wav'                   // Click
-    {
-    '%SOUNDPATH%/bassdrumhard076b.mp3',             // Drum (unused)
-    '%SOUNDPATH%/hihatclosed068b.mp3',              // Hihat (unused)
-    '%SOUNDPATH%/claps050b.mp3',                    // Clap (unused)
-    '%SOUNDPATH%/Shuffle.mp3'                       // Shuffle (unused)
-    }
-  );
-*)
-
 type
   TSoundLibrary = class
-    private
-      // TODO
-      //Sounds: array of TAudioPlaybackStream;
     public
-      // TODO: move sounds to the private section
-      // and provide IDs instead.
-      Start:   TAudioPlaybackStream;
-      Back:    TAudioPlaybackStream;
-      Swoosh:  TAudioPlaybackStream;
-      Change:  TAudioPlaybackStream;
-      Option:  TAudioPlaybackStream;
-      Click:   TAudioPlaybackStream;
-      Applause:TAudioPlaybackStream;
-      BGMusic: TAudioPlaybackStream;
+      Start:    TSoundEffect; // on to another screen
+      Back:     TSoundEffect; // back, or undone
+      Option:   TSoundEffect; // a value changed
+      Applause: TSoundEffect;
 
       constructor Create();
       destructor Destroy(); override;
@@ -641,14 +610,7 @@ type
       procedure LoadSounds();
       procedure UnloadSounds();
 
-      procedure StartBgMusic();
-      procedure PauseBgMusic();
       procedure ApplySfxVolume(Volume: single);
-      // TODO
-      //function AddSound(Filename: IPath): integer;
-      //procedure RemoveSound(ID: integer);
-      //function GetSound(ID: integer): TAudioPlaybackStream;
-      //property Sound[ID: integer]: TAudioPlaybackStream read GetSound; default;
   end;
 
 var
@@ -658,9 +620,9 @@ var
 procedure InitializeSound;
 procedure InitializeVideo;
 procedure FinalizeMedia;
+function NewInputDevices: boolean; // plugged in or out since the last call
 function RefreshAudioInputDevices(ScanMode: TAudioInputScanMode): boolean;
 
-function  Visualization(): IVideoPlayback;
 function  VideoPlayback(): IVideoPlayback;
 function  AudioPlayback(): IAudioPlayback;
 function  AudioInput(): IAudioInput;
@@ -669,8 +631,6 @@ function  AudioDecoders(): TInterfaceList;
 procedure SetAudioVolumePercent(Value: integer);
 procedure SetVocalsVolumePercent(Value: integer);
 procedure SetSfxVolumePercent(Value: integer);
-procedure SetPreviewVolumePercent(Value: integer);
-procedure SetBackgroundMusicVolumePercent(Value: integer);
 
 function  MediaManager: TInterfaceList;
 
@@ -681,6 +641,7 @@ function FindNote(beat: integer): TPos;
 implementation
 
 uses
+  sdl2,
   math,
   UIni,
   UNote,
@@ -692,7 +653,6 @@ uses
 
 var
   DefaultVideoPlayback : IVideoPlayback;
-  DefaultVisualization : IVideoPlayback;
   DefaultAudioPlayback : IAudioPlayback;
   DefaultAudioInput    : IAudioInput;
   AudioDecoderList     : TInterfaceList;
@@ -759,11 +719,6 @@ begin
   Result := DefaultVideoPlayback;
 end;
 
-function  Visualization(): IVideoPlayback;
-begin
-  Result := DefaultVisualization;
-end;
-
 function AudioPlayback(): IAudioPlayback;
 begin
   Result := DefaultAudioPlayback;
@@ -779,10 +734,24 @@ begin
   Result := AudioDecoderList;
 end;
 
+var
+  InputDevices: integer = -1;
+
+function NewInputDevices: boolean;
+var
+  N: integer;
+begin
+  N := SDL_GetNumAudioDevices(1);
+  Result := (InputDevices >= 0) and (N <> InputDevices);
+  InputDevices := N;
+end;
+
 function RefreshAudioInputDevices(ScanMode: TAudioInputScanMode): boolean;
 var
   CurrentAudioInput: IAudioInput;
 begin
+  if AudioInputProcessor.Fake then
+    Exit(true);
   CurrentAudioInput := AudioInput();
   if not assigned(CurrentAudioInput) then
   begin
@@ -848,38 +817,6 @@ begin
   Ini.SfxVolume := Clamped;
   if assigned(SoundLib) then
     SoundLib.ApplySfxVolume(Clamped / 100);
-end;
-
-procedure SetPreviewVolumePercent(Value: integer);
-var
-  Clamped: integer;
-begin
-  if Value < 0 then
-    Clamped := 0
-  else if Value > 100 then
-    Clamped := 100
-  else
-    Clamped := Value;
-
-  Ini.PreviewVolume := Clamped;
-end;
-
-procedure SetBackgroundMusicVolumePercent(Value: integer);
-var
-  Clamped: integer;
-  Volume: single;
-begin
-  if Value < 0 then
-    Clamped := 0
-  else if Value > 100 then
-    Clamped := 100
-  else
-    Clamped := Value;
-
-  Ini.BackgroundMusicVolume := Clamped;
-  Volume := Clamped / 100;
-  if assigned(SoundLib) and assigned(SoundLib.BGMusic) then
-    SoundLib.BGMusic.SetVolume(Volume);
 end;
 
 procedure FilterInterfaceList(const IID: TGUID; InList, OutList: TInterfaceList);
@@ -958,6 +895,7 @@ begin
     Log.LogError('Initialize failed, Removing input: '+ CurrentAudioInput.GetName);
     MediaManager.Remove(CurrentAudioInput);
   end;
+  NewInputDevices; // from now on changes count
 
   InterfaceList.Free;
 
@@ -973,7 +911,6 @@ var
   i: integer;
   InterfaceList: TInterfaceList;
   VideoInterface: IVideoPlayback;
-  VisualInterface: IVideoVisualization;
 begin
   InterfaceList := TInterfaceList.Create;
 
@@ -990,21 +927,6 @@ begin
     end;
     Log.LogError('Initialize failed, Removing - '+ VideoInterface.GetName);
     MediaManager.Remove(VideoInterface);
-  end;
-
-  // initialize and set visualization singleton
-  DefaultVisualization := nil;
-  FilterInterfaceList(IVideoVisualization, MediaManager, InterfaceList);
-  for i := 0 to InterfaceList.Count-1 do
-  begin
-    VisualInterface := InterfaceList[i] as IVideoVisualization;
-    if (VisualInterface.Init()) then
-    begin
-      DefaultVisualization := VisualInterface;
-      break;
-    end;
-    Log.LogError('Initialize failed, Removing - '+ VisualInterface.GetName);
-    MediaManager.Remove(VisualInterface);
   end;
 
   InterfaceList.Free;
@@ -1027,7 +949,6 @@ begin
   DefaultAudioPlayback := nil;
   DefaultAudioInput := nil;
   DefaultVideoPlayback := nil;
-  DefaultVisualization := nil;
 
   // create temporary interface list
   InterfaceList := TInterfaceList.Create();
@@ -1052,11 +973,6 @@ begin
   for i := 0 to InterfaceList.Count-1 do
     (InterfaceList[i] as IVideoPlayback).Finalize();
 
-  // finalize audio decoder interfaces
-  FilterInterfaceList(IVideoVisualization, MediaManager, InterfaceList);
-  for i := 0 to InterfaceList.Count-1 do
-    (InterfaceList[i] as IVideoVisualization).Finalize();
-
   InterfaceList.Free;
 
   // finally free interfaces (by removing all references to them)
@@ -1072,9 +988,6 @@ begin
 
   // stop, close and free sounds
   FreeAndNil(SoundLib);
-
-  // release webcam
-  FreeAndNil(Webcam);
 
   // stop any active captures
   if (AudioInput <> nil) then
@@ -1092,7 +1005,6 @@ begin
   writeln( 'Registered Audio Playback Interface : ' + AudioPlayback.GetName );
   writeln( 'Registered Audio Input    Interface : ' + AudioInput.GetName    );
   writeln( 'Registered Video Playback Interface : ' + VideoPlayback.GetName );
-  writeln( 'Registered Visualization  Interface : ' + Visualization.GetName );
   writeln( '--------------------------------------------------------------' );
   writeln( '' );
 end;
@@ -1116,21 +1028,10 @@ procedure TSoundLibrary.LoadSounds();
 begin
   UnloadSounds();
 
-  Start   := AudioPlayback.OpenSound(SoundPath.Append('Common start.mp3'));
-  Back    := AudioPlayback.OpenSound(SoundPath.Append('Common back.mp3'));
-  Swoosh  := AudioPlayback.OpenSound(SoundPath.Append('menu swoosh.mp3'));
-  Change  := AudioPlayback.OpenSound(SoundPath.Append('select music change music 50.mp3'));
-  Option  := AudioPlayback.OpenSound(SoundPath.Append('option change col.mp3'));
-  Click   := AudioPlayback.OpenSound(SoundPath.Append('rimshot022b.wav'));
-  Applause:= AudioPlayback.OpenSound(SoundPath.Append('Applause.mp3'));
-
-  BGMusic := AudioPlayback.OpenSound(SoundPath.Append('background track.mp3'));
-
-  if (BGMusic <> nil) then
-  begin
-    BGMusic.Loop := True;
-    BGMusic.SetVolume(EnsureRange(Ini.BackgroundMusicVolume, 0, 100) / 100);
-  end;
+  Start    := TSoundEffect.Create(SoundPath.Append('start.wav'));
+  Back     := TSoundEffect.Create(SoundPath.Append('back.wav'));
+  Option   := TSoundEffect.Create(SoundPath.Append('option.wav'));
+  Applause := TSoundEffect.Create(SoundPath.Append('applause.wav'));
 
   ApplySfxVolume(Ini.SfxVolume / 100);
 end;
@@ -1139,63 +1040,98 @@ procedure TSoundLibrary.UnloadSounds();
 begin
   FreeAndNil(Start);
   FreeAndNil(Back);
-  FreeAndNil(Swoosh);
-  FreeAndNil(Change);
   FreeAndNil(Option);
-  FreeAndNil(Click);
   FreeAndNil(Applause);
-  FreeAndNil(BGMusic);
 end;
 
 procedure TSoundLibrary.ApplySfxVolume(Volume: single);
 begin
-  if Volume < 0 then
-    Volume := 0
-  else if Volume > 1 then
-    Volume := 1;
-
-  if Start <> nil then
-    Start.Volume := Volume;
-  if Back <> nil then
-    Back.Volume := Volume;
-  if Swoosh <> nil then
-    Swoosh.Volume := Volume;
-  if Change <> nil then
-    Change.Volume := Volume;
-  if Option <> nil then
-    Option.Volume := Volume;
-  if Click <> nil then
-    Click.Volume := Volume;
-  if Applause <> nil then
-    Applause.Volume := Volume;
+  Volume := EnsureRange(Volume, 0, 1);
+  Start.Volume := Volume;
+  Back.Volume := Volume;
+  Option.Volume := Volume;
+  Applause.Volume := Volume;
 end;
 
-(* TODO
-function TSoundLibrary.GetSound(ID: integer): TAudioPlaybackStream;
+{ TSoundEffect }
+
+constructor TSoundEffect.Create(const Filename: IPath);
+var
+  Spec: TSDL_AudioSpec;
+  Samples: PUInt8;
+  Size: UInt32;
+  Info: TAudioFormatInfo;
+  I: integer;
 begin
-  if ((ID >= 0) and (ID < Length(Sounds))) then
-    Result := Sounds[ID]
+  Pause := 60;
+  inherited Create;
+  Samples := nil;
+  if SDL_LoadWAV(PAnsiChar(Filename.ToUTF8), @Spec, @Samples, @Size) = nil then
+  begin
+    Log.LogError('Could not open "' + Filename.ToNative + '": ' + SDL_GetError, 'TSoundEffect.Create');
+    Exit;
+  end;
+  if Spec.format = AUDIO_S16LSB then
+  begin
+    Info := TAudioFormatInfo.Create(Spec.channels, Spec.freq, asfS16);
+    for I := 0 to High(fVoices) do
+    begin
+      fData[I] := TMemoryStream.Create;
+      fData[I].WriteBuffer(Samples^, Size);
+      fData[I].Position := 0;
+      fVoices[I] := AudioPlayback.OpenSoundBuffer(fData[I], Info);
+    end;
+    Info.Free;
+  end
   else
-    Result := nil;
+    Log.LogError('Not 16 bit: "' + Filename.ToNative + '"', 'TSoundEffect.Create');
+  SDL_FreeWAV(Samples);
 end;
-*)
 
-procedure TSoundLibrary.StartBgMusic();
+destructor TSoundEffect.Destroy;
+var
+  I: integer;
 begin
-  if (TBackgroundMusicOption(Ini.BackgroundMusicOption) = bmoOn) and
-    (Soundlib.BGMusic <> nil) and not (Soundlib.BGMusic.Status = ssPlaying) then
+  for I := 0 to High(fVoices) do
   begin
-    SoundLib.BGMusic.SetVolume(EnsureRange(Ini.BackgroundMusicVolume, 0, 100) / 100);
-    AudioPlayback.PlaySound(Soundlib.BGMusic);
+    fVoices[I].Free;
+    fData[I].Free;
+  end;
+  inherited;
+end;
+
+procedure TSoundEffect.SetVolume(Volume: single);
+var
+  I: integer;
+begin
+  for I := 0 to High(fVoices) do
+    if Assigned(fVoices[I]) then
+      fVoices[I].Volume := Volume;
+end;
+
+procedure TSoundEffect.Play;
+var
+  Now: cardinal;
+begin
+  Now := SDL_GetTicks;
+  if (Self = nil) or ((fSince <> 0) and (Now - fSince < Pause)) then
+    Exit;
+  fSince := Now;
+  fLast := (fLast + 1) mod Length(fVoices);
+  if Assigned(fVoices[fLast]) then
+  begin
+    fVoices[fLast].Stop;
+    fVoices[fLast].Play;
   end;
 end;
 
-procedure TSoundLibrary.PauseBgMusic();
+procedure TSoundEffect.Stop;
+var
+  I: integer;
 begin
-  If (Soundlib.BGMusic <> nil) then
-  begin
-    Soundlib.BGMusic.Pause;
-  end;
+  for I := 0 to High(fVoices) do
+    if Assigned(fVoices[I]) then
+      fVoices[I].Stop;
 end;
 
 { TAudioConverter }
@@ -1334,8 +1270,7 @@ end;
 
 function TAudioPlaybackStream.Open(SourceStream: TAudioSourceStream): boolean;
 begin
-  if (Ini.ReplayGain = 1) then
-    RG := SourceStream.GetReplayGain();
+  RG := SourceStream.GetReplayGain();
   Result := true;
 end;
 

@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -46,6 +47,7 @@ type
     Font:     TScalableFont;
     Outlined: boolean;
     X, Y, Z:  real;
+    Stretch:  real; // from fonts.ini
   end;
   TFont = record
     FontFamily: integer;
@@ -67,9 +69,7 @@ var
   Fonts:   array of array of TGLFont; // 1. dimension: font family, 2. dimesion: font style (regular, bold, outline, boldhighres)
   CurrentFont: TFont;
   FontFamilyNames: array of UTF8String;
-  FontSections: TStringList;
 
-procedure LoadFontFamilyNames;
 procedure BuildFonts;                         // builds all fonts
 procedure KillFonts;                          // deletes all font
 function  TextWidth(const text: UTF8String): real; // returns text width
@@ -79,6 +79,8 @@ procedure SetFontPos(X, Y: real);             // sets X and Y
 procedure SetFontZ(Z: real);                  // sets Z
 procedure SetFontSize(Size: real);
 function GetFontSize(): real;
+function GUIFamily: integer; // font of all menus
+
 procedure SetFontFamily(FontFamily: integer); // sets active font family
 procedure SetFontStyle(FontStyle: integer);   // sets active font style (regular, bold, outline, boldhighres)
 procedure SetFont(Family, Style: integer); overload;   // sets active font (family + style)
@@ -92,12 +94,16 @@ procedure SetFontColor(R, G, B, A: single);
 implementation
 
 uses
+  UGraphic,
   UTextEncoding,
   SysUtils,
   IniFiles,
   UCommon,
   UMain,
   UPathUtils;
+
+var
+  GUIFont: integer = -1;
 
 const
   FONT_STYLES: array [0..3] of string = (
@@ -110,7 +116,8 @@ const
 function FindFontFile(const IniPath: IPath; const Filename: string): IPath;
 begin
   Result := IniPath.Append(Filename);
-  if (not Result.IsFile) then
+  // variable fonts can have settings after a '?', see UFont
+  if (Filename = '') or not IniPath.Append(Copy(Filename + '?', 1, Pos('?', Filename + '?') - 1)).IsFile then
     Result := Path(Filename);
 end;
 
@@ -118,55 +125,11 @@ end;
  * This part of the code is in his own procedure as we need the font family list
  * early on to read/write from the user's configuration file in UIni.
  *)
-procedure LoadFontFamilyNames;
-var
-  FontNameIndex: integer;
-  FontIni: TMemIniFile;
-  FontIniPath: IPath;
-  I: integer;
-begin
-  CurrentFont.FontFamily := 0;
-  CurrentFont.FontStyle := 0;
-
-  FontIni := nil;
-  for I := 0 to FontPaths.Count - 1 do
-  begin
-    FontIniPath := IPath(FontPaths[I]).Append('fonts.ini');
-    if FontIniPath.IsFile then
-    begin
-      FontIni := TMemIniFile.Create(FontIniPath.ToNative);
-      break;
-    end;
-  end;
-  if (FontIni = nil) then
-    raise Exception.Create('Could not find fonts.ini file');
-
-  // each section describes one font family
-  FontSections := TStringList.Create;
-  FontIni.ReadSections(FontSections);
-
-  // read font family names into FontFamilyNamesArray (to be used in ScreenOptionsLyrics)
-  SetLength(FontFamilyNames, 0);
-  for FontNameIndex := 0 to FontSections.Count-1 do
-  begin
-    if (FontSections[FontNameIndex].StartsWith('Font_')) then
-      begin
-        SetLength(FontFamilyNames, Length(FontFamilyNames) + 1);
-        FontFamilyNames[FontNameIndex] := FontIni.ReadString(FontSections[FontNameIndex], 'Name', FontSections[FontNameIndex].Remove(0, 5));
-      end;
-  end;
-
-  // set font array size: Fonts[available font families (defined in fonts.ini)][possible font styles (fixed, see FONT_STYLES)]
-  SetLength(Fonts, Length(FontFamilyNames), Length(FONT_STYLES));
-
-  // close ini-file
-  FontIni.Free;
-end;
-
 procedure BuildFonts;
 var
   FontNameIndex, FontStyleIndex, FallbackIndex: integer;
   FontIni: TMemIniFile;
+  FontSections: TStringList; // each section describes one family
   FontIniPath: IPath;
   FontFile: IPath;
   FontMaxResolution: Integer;
@@ -190,9 +153,14 @@ begin
   if (FontIni = nil) then
     raise Exception.Create('Could not find fonts.ini file');
 
+  FontSections := TStringList.Create;
   try
+    FontIni.ReadSections(FontSections);
+    SetLength(Fonts, FontSections.Count, Length(FONT_STYLES));
+    SetLength(FontFamilyNames, FontSections.Count);
     for FontNameIndex := 0 to FontSections.Count-1 do
     begin
+      FontFamilyNames[FontNameIndex] := FontIni.ReadString(FontSections[FontNameIndex], 'Name', '');
       for FontStyleIndex := 0 to High(FONT_STYLES) do
       begin
         SectionName := FontSections[FontNameIndex];
@@ -239,6 +207,8 @@ begin
 
         Fonts[FontNameIndex][FontStyleIndex].Font.GlyphSpacing := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'GlyphSpacing', 0.0);
         Fonts[FontNameIndex][FontStyleIndex].Font.Stretch := FontIni.ReadFloat(SectionName, FONT_STYLES[FontStyleIndex] + 'Stretch', 1.0);
+
+        Fonts[FontNameIndex][FontStyleIndex].Stretch := Fonts[FontNameIndex][FontStyleIndex].Font.Stretch;
 
         for FallbackIndex := 1 to 25 do
         begin
@@ -320,7 +290,27 @@ end;
 
 procedure SetFontSize(Size: real);
 begin
-  Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle].Font.Height := Size;
+  with Fonts[CurrentFont.FontFamily][CurrentFont.FontStyle] do
+  begin
+    Font.Height := Size;
+    // the old screens are 800 x 600 units on every screen, the letters must not get wider with it
+    if (ScreenH > 0) and (ScreenW > 0) and (RenderH > 0) then
+      Font.Stretch := Stretch * (RenderW / ScreenW) / (RenderH / ScreenH);
+  end;
+end;
+
+function GUIFamily: integer;
+var
+  I: integer;
+begin
+  if GUIFont < 0 then
+  begin
+    GUIFont := 0;
+    for I := 0 to High(FontFamilyNames) do
+      if FontFamilyNames[I] = 'Archivo' then
+        GUIFont := I;
+  end;
+  Result := GUIFont;
 end;
 
 function GetFontSize(): real;

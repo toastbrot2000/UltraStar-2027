@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -305,7 +306,7 @@ begin
       SDL_UnlockSurface(Surface);
 
     Result := true;
-  finally
+  except
     Log.LogError('Could not write file: "' + FileName.ToNative + '"', 'WriteBMPImage');
   end;
 

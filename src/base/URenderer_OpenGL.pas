@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -69,6 +70,9 @@ type
       TransformLocationText: GLint;
       TransformLocationLineStrip: GLint;
       ColorLocationLineStrip: GLint;
+      ShapeProgram: GLuint;
+      TransformLocationShape, BoxLocationShape, ParamsLocationShape, BorderLocationShape: GLint;
+      EffectsLocationShape, ClipLocationShape, OutsideLocationShape: GLint;
       UpdateTransformMain: boolean;
       UpdateTransformText: boolean;
 
@@ -94,7 +98,7 @@ type
       procedure UploadMatrix(Location: GLuint; var Mat: Tmatrix4_single);
       procedure CheckVersion(); virtual; abstract;
       procedure SetDepthRange(NearVal, FarVal: single); virtual; abstract;
-      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string); virtual; abstract;
+      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string); virtual; abstract;
 
       {$IFDEF DEBUG_MODE}
       procedure RaiseExceptionIfError();
@@ -108,8 +112,7 @@ type
       procedure DrawGlyph(Texture: TTexture); override;
       procedure DrawQuads(QuadList: TQuadList); override;
       procedure DrawTriangles(TriangleList: TTriangleList); override;
-      procedure DrawLines(LineList: TLineList); override;
-      procedure DrawParticles(Texture: TTexture; ParticleList: TParticleList); override;
+      procedure DrawShape(const Shape: TShape); override;
       procedure DrawLineStrip(PointList: TPointList; ScaleX, ScaleY, TranslateX, TranslateY, ColR, ColG, ColB, Alpha: single); override;
       procedure SetBlend(Enabled: boolean); override;
       function GetBlend(): boolean; override;
@@ -129,7 +132,6 @@ type
       procedure ClearFrameBuffer(Buffers: cardinal); override;
       procedure SetTextClipBoundary(X: single; Direction: ClippingDirection); override;
       procedure SetClipText(Enabled: boolean); override;
-      procedure ResetState(); override;
       function GetFrameBufferData(out RowSize: integer): PByte; override;
       function CreateEmptyTexture(const Identifier: IPath): TTexture; override;
 
@@ -142,7 +144,7 @@ type
     public
       constructor Create(glcontext: TSDL_GLContext; MajorVersion, MinorVersion: integer);
       procedure CheckVersion() override;
-      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string); override;
+      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string); override;
     end;
 
   // Renderer subclass for legacy OpengGL 2.x
@@ -152,7 +154,7 @@ type
     public
       constructor Create(glcontext: TSDL_GLContext; MajorVersion, MinorVersion: integer);
       procedure CheckVersion() override;
-      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string); override;
+      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string); override;
     end;
 
   // Renderer subclass for OpenGL ES 2.0 and later
@@ -162,7 +164,7 @@ type
     public
       constructor Create(glcontext: TSDL_GLContext; MajorVersion, MinorVersion: integer);
       procedure CheckVersion() override;
-      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string); override;
+      procedure GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string); override;
     end;
 
 
@@ -280,6 +282,79 @@ const
     'void main()            ' + #10 +
     '{                      ' + #10 +
     '  [FRAG_OUT] = color;  ' + #10 +
+    '}';
+
+  // Shapes with smooth edges: the fragment shader calculates the distance to the edge
+  SHAPE_VERTEX_SHADER_SOURCE =
+    '[VTX_IN] vec3 pos;' + #10 +
+    '[VTX_IN] vec4 color;' + #10 +
+    '[VTX_IN] vec2 tex_coords;' + #10 +
+    '[VTX_OUT] vec4 col;' + #10 +
+    '[VTX_OUT] vec2 tc;' + #10 +
+    '[VTX_OUT] vec2 p;' + #10 +
+    'uniform mat4 transform;' + #10 +
+    'void main()' + #10 +
+    '{' + #10 +
+    '  gl_Position = transform * vec4(pos, 1.0);' + #10 +
+    '  col = color;' + #10 +
+    '  tc = tex_coords;' + #10 +
+    '  p = pos.xy;' + #10 +
+    '}';
+
+  SHAPE_FRAGMENT_SHADER_SOURCE =
+    '[FRAG_IN] vec4 col;' + #10 +
+    '[FRAG_IN] vec2 tc;' + #10 +
+    '[FRAG_IN] vec2 p;' + #10 +
+    '[FRAG_OUT_DECL]' + #10 +
+    'uniform sampler2D tex;' + #10 +
+    'uniform vec4 box;    // center, half size' + #10 +
+    'uniform vec4 params; // radius, border, edge width, kind' + #10 +
+    'uniform vec4 border_color;' + #10 +
+    'uniform vec4 effects; // stripes, position, width and strength of the light' + #10 +
+    'uniform vec4 clip;    // left, top, right, bottom' + #10 +
+    'uniform vec2 outside; // only outside of the shape, size of a pixel' + #10 +
+    'void main()' + #10 +
+    '{' + #10 +
+    '  vec2 q = p - box.xy;' + #10 +
+    '  float d;' + #10 +
+    '  if (params.w < 0.5) {' + #10 +
+    '    vec2 a = abs(q) - box.zw + vec2(params.x);' + #10 +
+    '    d = min(max(a.x, a.y), 0.0) + length(max(a, vec2(0.0))) - params.x;' + #10 +
+    '  } else if (params.w < 1.5) {' + #10 +
+    '    float k = 1.7320508;' + #10 +
+    '    vec2 t = vec2(abs(q.x) - box.z, -q.y + box.z / k);' + #10 +
+    '    if (t.x + k * t.y > 0.0) t = vec2(t.x - k * t.y, -k * t.x - t.y) / 2.0;' + #10 +
+    '    t.x -= clamp(t.x, -2.0 * box.z, 0.0);' + #10 +
+    '    d = -length(t) * sign(t.y);' + #10 +
+    '  } else if (params.w > 3.5) {' + #10 +
+    '    d = (q.x - params.x + 0.2315 * params.y * q.y) / length(vec2(1.0, 0.2315 * params.y));' + #10 +
+    '  } else if (params.w > 2.5) {' + #10 +
+    '    vec2 a = abs(q) / box.zw;' + #10 +
+    '    a = vec2(min(a.x, a.y), max(a.x, a.y));' + #10 +
+    '    d = (0.8 * a.x + 0.2 * (a.y - 1.0)) / 0.8246 * box.z;' + #10 +
+    '  } else {' + #10 +
+    '    vec2 a = abs(q);' + #10 +
+    '    d = length(a - vec2(min((a.x + a.y) / 2.0, box.z - params.x))) - params.x;' + #10 +
+    '  }' + #10 +
+    '  vec4 c = [TEXTURE_FUNC](tex, tc) * col;' + #10 +
+    '  if (params.y > 0.0 && params.w < 3.5) {' + #10 +
+    '    float m = clamp(0.5 + (d + params.y) / params.z, 0.0, 1.0);' + #10 +
+    '    float a = mix(c.a, border_color.a, m);' + #10 +
+    '    c = vec4(mix(c.rgb * c.a, border_color.rgb * border_color.a, m) / max(a, 0.0001), a);' + #10 +
+    '  }' + #10 +
+    '  float e = clamp(0.5 - d / params.z, 0.0, 1.0);' + #10 +
+    '  if (params.z > 3.0) e = e * e * (3.0 - 2.0 * e);' + #10 +
+    '  if (effects.x > 0.0) {' + #10 +
+    '    float s = abs(fract((p.x + p.y * 0.466) / effects.x) - 0.5) * effects.x;' + #10 +
+    '    c.rgb *= 1.0 - 0.3 * clamp((s - effects.x * 0.31) / outside.y, 0.0, 1.0);' + #10 +
+    '  }' + #10 +
+    '  if (effects.w > 0.0) {' + #10 +
+    '    float l = effects.w * max(0.0, 1.0 - abs(p.x + p.y * 0.18 - effects.y) / effects.z);' + #10 +
+    '    c = vec4(mix(c.rgb, vec3(1.0), l), max(c.a, l));' + #10 +
+    '  }' + #10 +
+    '  if (outside.x > 0.5) e *= clamp(0.5 + d / outside.y, 0.0, 1.0);' + #10 +
+    '  vec2 r = clamp(min(p - clip.xy, clip.zw - p) / outside.y + 0.5, 0.0, 1.0);' + #10 +
+    '  [FRAG_OUT] = vec4(c.rgb, c.a * e * r.x * r.y);' + #10 +
     '}';
 
   VBO_SIZE = (2 * 2 shl 20); // 2 MB
@@ -495,8 +570,8 @@ end;
 // Compile all shaders and link programs. The shader source is provided by the subclass, derived from the abstracted version
 procedure TRenderer_OpenGLBase.InitShaderPrograms();
 var
-  VertexShader, MainFragmentShader, TextFragmentShader, LineStripVertexShader, LineStripFragmentShader: GLuint;
-  MainVertexSource, MainFragmentSource, TextFragmentSource, LineStripVertexSource, LineStripFragmentSource: string;
+  VertexShader, MainFragmentShader, TextFragmentShader, LineStripVertexShader, LineStripFragmentShader, ShapeVertexShader, ShapeFragmentShader: GLuint;
+  MainVertexSource, MainFragmentSource, TextFragmentSource, LineStripVertexSource, LineStripFragmentSource, ShapeVertexSource, ShapeFragmentSource: string;
   CompileResult: GLint;
   ErrorBuf: array[0..511] of GLcharARB;
 
@@ -515,7 +590,7 @@ var
 
 begin
   // Get shader sources from subclass
-  GetShaderSource(MainVertexSource, MainFragmentSource, TextFragmentSource, LineStripVertexSource, LineStripFragmentSource);
+  GetShaderSource(MainVertexSource, MainFragmentSource, TextFragmentSource, LineStripVertexSource, LineStripFragmentSource, ShapeVertexSource, ShapeFragmentSource);
 
   // Compile vertex and fragment shaders
   VertexShader := CompileShader(GL_VERTEX_SHADER, MainVertexSource, 'main vertex');
@@ -523,6 +598,8 @@ begin
   TextFragmentShader := CompileShader(GL_FRAGMENT_SHADER, TextFragmentSource, 'text fragment');
   LineStripVertexShader := CompileShader(GL_VERTEX_SHADER, LineStripVertexSource, 'line strip vertex');
   LineStripFragmentShader := CompileShader(GL_FRAGMENT_SHADER, LineStripFragmentSource, 'line strip fragment');
+  ShapeVertexShader := CompileShader(GL_VERTEX_SHADER, ShapeVertexSource, 'shape vertex');
+  ShapeFragmentShader := CompileShader(GL_FRAGMENT_SHADER, ShapeFragmentSource, 'shape fragment');
 
   // Link main shader program
   MainProgram := glCreateProgram();
@@ -567,7 +644,31 @@ begin
     raise Exception.Create('Failed to link line strip shader program. OpenGL Error: ' + ErrorBuf);
   end;
 
+  // Link shape shader program
+  ShapeProgram := glCreateProgram();
+  glAttachShader(ShapeProgram, ShapeVertexShader);
+  glAttachShader(ShapeProgram, ShapeFragmentShader);
+  glBindAttribLocation(ShapeProgram, 0, 'pos');
+  glBindAttribLocation(ShapeProgram, 1, 'color');
+  glBindAttribLocation(ShapeProgram, 2, 'tex_coords');
+  glLinkProgram(ShapeProgram);
+  glGetProgramiv(ShapeProgram, GL_LINK_STATUS, @CompileResult);
+  if (ByteBool(CompileResult) = GL_FALSE) then
+  begin
+    glGetProgramInfoLog(ShapeProgram, SizeOf(ErrorBuf), nil, @ErrorBuf[0]);
+    raise Exception.Create('Failed to link shape shader program. OpenGL Error: ' + ErrorBuf);
+  end;
+  TransformLocationShape := glGetUniformLocation(ShapeProgram, 'transform');
+  BoxLocationShape := glGetUniformLocation(ShapeProgram, 'box');
+  ParamsLocationShape := glGetUniformLocation(ShapeProgram, 'params');
+  BorderLocationShape := glGetUniformLocation(ShapeProgram, 'border_color');
+  EffectsLocationShape := glGetUniformLocation(ShapeProgram, 'effects');
+  ClipLocationShape := glGetUniformLocation(ShapeProgram, 'clip');
+  OutsideLocationShape := glGetUniformLocation(ShapeProgram, 'outside');
+
   glDeleteShader(VertexShader);
+  glDeleteShader(ShapeVertexShader);
+  glDeleteShader(ShapeFragmentShader);
   glDeleteShader(MainFragmentShader);
   glDeleteShader(TextFragmentShader);
   glDeleteShader(LineStripVertexShader);
@@ -1074,6 +1175,93 @@ begin
   {$ENDIF};
 end;
 
+// Draws a rounded box, triangle or cross with smooth edges
+procedure TRenderer_OpenGLBase.DrawShape(const Shape: TShape);
+var
+  Buffer: PGLfloat;
+  Bytes: GLuint;
+  Radius, Edge, Grow, U1, V1, U2, V2, TexW, TexH: single;
+
+  procedure SetVertex(Order: integer; X, Y, U, V: single);
+  var
+    Vertex: PGLfloat;
+  begin
+    Vertex := Buffer + Order * VERTEX_STRIDE;
+    Vertex[X_OFFSET] := X;
+    Vertex[Y_OFFSET] := Y;
+    Vertex[Z_OFFSET] := 0;
+    Vertex[R_OFFSET] := Shape.ColR;
+    Vertex[G_OFFSET] := Shape.ColG;
+    Vertex[B_OFFSET] := Shape.ColB;
+    Vertex[A_OFFSET] := Shape.Alpha;
+    if Shape.Fade and (Y > Shape.Y + Shape.H / 2) then
+      Vertex[A_OFFSET] := Shape.AlphaBottom;
+    Vertex[TEXX_OFFSET] := U;
+    Vertex[TEXY_OFFSET] := V;
+  end;
+
+begin
+  if (Shape.W <= 0) or (Shape.H <= 0) then
+    Exit;
+
+  if (SupportsVAO) then
+    glBindVertexArray(MainVAO)
+  else
+    BindMainVertexAttrib;
+  glUseProgram(ShapeProgram);
+  UploadMatrix(TransformLocationShape, ProjectionMatrix);
+
+  Edge := Max(Shape.Pixel, Shape.Blur);
+  glUniform4f(BoxLocationShape, Shape.X + Shape.W / 2, Shape.Y + Shape.H / 2, Shape.W / 2, Shape.H / 2);
+  Radius := Shape.Radius;
+  if Shape.Kind <> skSlant then
+    Radius := Min(Radius, Min(Shape.W, Shape.H) / 2);
+  glUniform4f(ParamsLocationShape, Radius, Shape.Border, Edge, Ord(Shape.Kind));
+  glUniform4f(BorderLocationShape, Shape.BorderR, Shape.BorderG, Shape.BorderB, Shape.BorderAlpha);
+  glUniform4f(EffectsLocationShape, Shape.Stripes, Shape.ShineX, Max(Shape.ShineW, 1), Shape.Shine);
+  glUniform2f(OutsideLocationShape, Ord(Shape.Outside), Max(Shape.Pixel, 0.001));
+  if Shape.Clip then
+    glUniform4f(ClipLocationShape, Shape.ClipX1, Shape.ClipY1, Shape.ClipX2, Shape.ClipY2)
+  else
+    glUniform4f(ClipLocationShape, -1e5, -1e5, 1e5, 1e5);
+
+  U1 := 0; V1 := 0; U2 := 1; V2 := 1;
+  if Assigned(Shape.Texture) and (TTexture_OpenGL(Shape.Texture).TexID <> 0) then
+  begin
+    glBindTexture(GL_TEXTURE_2D, TTexture_OpenGL(Shape.Texture).TexID);
+    U1 := Shape.Texture.TexX1;
+    V1 := Shape.Texture.TexY1;
+    U2 := Shape.Texture.TexX2;
+    V2 := Shape.Texture.TexY2;
+  end
+  else
+    glBindTexture(GL_TEXTURE_2D, WhiteTexture);
+
+  Bytes := QUAD_STRIDE_BYTES;
+  Buffer := GetArrayBuffer(Bytes);
+  if (Buffer = nil) then
+    Exit;
+
+  // the quad is a bit larger than the shape to have room for the edge
+  Grow := Edge;
+  if Shape.Kind = skTriangle then
+    Grow := Grow + Shape.W / 4;
+  TexW := (U2 - U1) * Grow / Shape.W;
+  TexH := (V2 - V1) * Grow / Shape.H;
+  SetVertex(VERTEX_TOPRIGHT_ORDER, Shape.X + Shape.W + Grow, Shape.Y - Grow, U2 + TexW, V1 - TexH);
+  SetVertex(VERTEX_BOTTOMRIGHT_ORDER, Shape.X + Shape.W + Grow, Shape.Y + Shape.H + Grow, U2 + TexW, V2 + TexH);
+  SetVertex(VERTEX_BOTTOMLEFT_ORDER, Shape.X - Grow, Shape.Y + Shape.H + Grow, U1 - TexW, V2 + TexH);
+  SetVertex(VERTEX_TOPLEFT_ORDER, Shape.X - Grow, Shape.Y - Grow, U1 - TexW, V1 - TexH);
+  UploadArray(Bytes);
+
+  glDrawElements(GL_TRIANGLES, 6, GL_UNSIGNED_INT, PGLvoid(EBOCursor * SizeOf(GLuint)));
+  VBOCursor := VBOCursor + QUAD_STRIDE;
+  EBOCursor := EBOCursor + 6;
+  {$IFDEF DEBUG_MODE}
+  RaiseExceptionIfError;
+  {$ENDIF};
+end;
+
 procedure TRenderer_OpenGLBase.DrawTriangles(TriangleList: TTriangleList);
 var
   NumTriangles: GLuint;
@@ -1157,291 +1345,6 @@ begin
   EquivalentQuads := Bytes div QUAD_STRIDE_BYTES;
   VBOCursor := VBOCursor + (EquivalentQuads * QUAD_STRIDE);
   EBOCursor := EBOCursor + (EquivalentQuads * 6);
-  {$IFDEF DEBUG_MODE}
-  RaiseExceptionIfError;
-  {$ENDIF};
-end;
-
-// Procedure to draw lines. Because modern OpenGL no longer supports thick lines,
-// we have to decompose the lines into quads. We could use a geometry shader for this,
-// but to keep support for older OpenGL versions, we will do it on the CPU instead
-procedure TRenderer_OpenGLBase.DrawLines(LineList: TLineList);
-var
-  VecX, VecY, VecPerpX, VecPerpY, Dist, LineThicknessW, LineThicknessH, HalfLineThicknessW, HalfLineThicknessH, X1, X2, Y1, Y2: single;
-  I, NumQuads: integer;
-  Buffer: PGLfloat;
-  Bytes: GLuint;
-begin
-  NumQuads := Length(LineList);
-  if (NumQuads = 0) then
-    Exit;
-
-  // Setup shader
-  if (SupportsVAO) then
-    glBindVertexArray(MainVAO)
-  else
-    BindMainVertexAttrib;
-  glUseProgram(MainProgram);
-  if (UpdateTransformMain) then
-  begin
-    UploadMatrix(TransformLocationMain, ProjectionMatrix);
-    UpdateTransformMain := false;
-  end;
-
-  // Map VBO to system memory
-  Bytes := QUAD_STRIDE_BYTES * NumQuads;
-  Buffer := GetArrayBuffer(Bytes);
-  if (Buffer = nil) then
-    Exit;
-
-  // Fill in VBO mapped memory with vertex information
-  glBindTexture(GL_TEXTURE_2D, WhiteTexture);
-  for I := Low(LineList) to High(LineList) do
-  begin
-
-    // Calculate line thickness in 800x600 vertex space
-    LineThicknessW := LineList[I].Thickness * PixelW;
-    LineThicknessH := LineList[I].Thickness * PixelH;
-    HalfLineThicknessW := LineThicknessW * 0.5;
-    HalfLineThicknessH := LineThicknessH * 0.5;
-
-    // Start with specialized cases for horizontal and vertical lines, because those are simpler. For
-    // diagnoal lines, it gets more complicated
-
-    // Horizontal line case
-    if (SameValue(LineList[I].Y1, LineList[I].Y2, 0.001)) then
-    begin
-      // Snap vertex to nearest window pixel to prevent quantization artifacts
-      Y1 := Round((LineList[I].Y1 - HalfLineThicknessH) * VertexH) * PixelH;
-      Y2 := Y1 + LineThicknessH;
-
-      // Top right
-      Buffer[VERTEX_TOPRIGHT_OFFSET + X_OFFSET] := LineList[I].X2;
-      Buffer[VERTEX_TOPRIGHT_OFFSET + Y_OFFSET] := Y1;
-
-      // Bottom right
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + X_OFFSET] := LineList[I].X2;
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Y_OFFSET] := Y2;
-
-      // Bottom left
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + X_OFFSET] := LineList[I].X1;
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + Y_OFFSET] := Y2;
-
-      // Top left
-      Buffer[VERTEX_TOPLEFT_OFFSET + X_OFFSET] := LineList[I].X1;
-      Buffer[VERTEX_TOPLEFT_OFFSET + Y_OFFSET] := Y1;
-
-    end
-
-    // Vertical line case
-    else if (SameValue(LineList[I].X1, LineList[I].X2, 0.001)) then
-    begin
-      // Snap vertex to nearest window pixel to prevent quantization artifacts
-      X1 := Round((LineList[I].X1 - HalfLineThicknessW) * VertexW) * PixelW;
-      X2 := X1 + LineThicknessW;
-
-      // Top right
-      Buffer[VERTEX_TOPRIGHT_OFFSET + X_OFFSET] := X2;
-      Buffer[VERTEX_TOPRIGHT_OFFSET + Y_OFFSET] := LineList[I].Y1;
-
-      // Bottom right
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + X_OFFSET] := X2;
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Y_OFFSET] := LineList[I].Y2;
-
-      // Bottom left
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + X_OFFSET] := X1;
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + Y_OFFSET] := LineList[I].Y2;
-
-      // Top left
-      Buffer[VERTEX_TOPLEFT_OFFSET + X_OFFSET] := X1;
-      Buffer[VERTEX_TOPLEFT_OFFSET + Y_OFFSET] := LineList[I].Y1;
-    end
-
-    // Diaganol line (general case)
-    else
-    begin
-      // Snap vertices to nearest window pixel to prevent quantization artifacts
-      X1 := Round(LineList[I].X1 * VertexW) * PixelW;
-      X2 := Round(LineList[I].X2 * VertexW) * PixelW;
-      Y1 := Round(LineList[I].Y1 * VertexH) * PixelH;
-      Y2 := Round(LineList[I].Y2 * VertexH) * PixelH;
-
-      // Calculate perpendicular unit vector
-      VecX := X2 - X1;
-      VecY := Y2 - Y1;
-      Dist := Sqrt(VecX * VecX + VecY * VecY);
-      VecX := VecX / Dist;
-      VecY := VecY / Dist;
-      VecPerpX := -VecY;
-      VecPerpY := VecX;
-
-      // Scale vector by desired thickness
-      VecPerpX := VecPerpX * HalfLineThicknessW;
-      VecPerpY := VecPerpY * HalfLineThicknessH;
-
-      // Top right
-      Buffer[VERTEX_TOPRIGHT_OFFSET + X_OFFSET] := X2 + VecPerpX;
-      Buffer[VERTEX_TOPRIGHT_OFFSET + Y_OFFSET] := Y2 + VecPerpY;
-
-      // Bottom right
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + X_OFFSET] := X2 - VecPerpX;
-      Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Y_OFFSET] := Y2 - VecPerpY;
-
-      // Bottom left
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + X_OFFSET] := X1 - VecPerpX;
-      Buffer[VERTEX_BOTTOMLEFT_OFFSET + Y_OFFSET] := Y1 - VecPerpY;
-
-      // Top left
-      Buffer[VERTEX_TOPLEFT_OFFSET + X_OFFSET] := X1 + VecPerpX;
-      Buffer[VERTEX_TOPLEFT_OFFSET + Y_OFFSET] := Y1 + VecPerpY;
-    end;
-
-    // Now fill in Z position and colors...
-    // Top right
-    Buffer[VERTEX_TOPRIGHT_OFFSET + Z_OFFSET] := LineList[I].Z;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + R_OFFSET] := LineList[I].ColR;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + G_OFFSET] := LineList[I].ColG;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + B_OFFSET] := LineList[I].ColB;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + A_OFFSET] := LineList[I].Alpha;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + TEXX_OFFSET] := 1;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + TEXY_OFFSET] := 0;
-
-    // Bottom right
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Z_OFFSET] := LineList[I].Z;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + R_OFFSET] := LineList[I].ColR;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + G_OFFSET] := LineList[I].ColG;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + B_OFFSET] := LineList[I].ColB;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + A_OFFSET] := LineList[I].Alpha;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + TEXX_OFFSET] := 1;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + TEXY_OFFSET] := 1;
-
-    // Bottom left
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + Z_OFFSET] := LineList[I].Z;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + R_OFFSET] := LineList[I].ColR;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + G_OFFSET] := LineList[I].ColG;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + B_OFFSET] := LineList[I].ColB;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + A_OFFSET] := LineList[I].Alpha;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + TEXX_OFFSET] := 0;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + TEXY_OFFSET] := 1;
-
-    // Top left
-    Buffer[VERTEX_TOPLEFT_OFFSET + Z_OFFSET] := LineList[I].Z;
-    Buffer[VERTEX_TOPLEFT_OFFSET + R_OFFSET] := LineList[I].ColR;
-    Buffer[VERTEX_TOPLEFT_OFFSET + G_OFFSET] := LineList[I].ColG;
-    Buffer[VERTEX_TOPLEFT_OFFSET + B_OFFSET] := LineList[I].ColB;
-    Buffer[VERTEX_TOPLEFT_OFFSET + A_OFFSET] := LineList[I].Alpha;
-    Buffer[VERTEX_TOPLEFT_OFFSET + TEXX_OFFSET] := 0;
-    Buffer[VERTEX_TOPLEFT_OFFSET + TEXY_OFFSET] := 0;
-    Buffer := Buffer + QUAD_STRIDE;
-  end;
-
-  // Upload our vertex data to the GPU
-  UploadArray(Bytes);
-
-  // Draw elements and update VBO and EBO positions
-  glDrawElements(GL_TRIANGLES, NumQuads * 6, GL_UNSIGNED_INT, PGLvoid(EBOCursor * SizeOf(GLuint)));
-  VBOCursor := VBOCursor + (NumQuads * QUAD_STRIDE);
-  EBOCursor := EBOCursor + (NumQuads * 6);
-  {$IFDEF DEBUG_MODE}
-  RaiseExceptionIfError;
-  {$ENDIF};
-end;
-
-procedure TRenderer_OpenGLBase.DrawParticles(Texture: TTexture; ParticleList: TParticleList);
-var
-  Tex: TTexture_OpenGL;
-  NumQuads: GLuint;
-  Buffer: PGLfloat;
-  Bytes: GLuint;
-  X2, Y2: single;
-  I: integer;
-begin
-  Tex := TTexture_OpenGL(Texture);
-  if (Tex.TexID = 0) then
-    Exit;
-  NumQuads := Length(ParticleList);
-  if (NumQuads = 0) then
-    Exit;
-
-  // Setup shader
-  if (SupportsVAO) then
-    glBindVertexArray(MainVAO)
-  else
-    BindMainVertexAttrib;
-  glUseProgram(MainProgram);
-  if (UpdateTransformMain) then
-  begin
-    UploadMatrix(TransformLocationMain, ProjectionMatrix);
-    UpdateTransformMain := false;
-  end;
-
-  // Map VBO to system memory
-  Bytes := QUAD_STRIDE_BYTES * NumQuads;
-  Buffer := GetArrayBuffer(Bytes);
-  if (Buffer = nil) then
-    Exit;
-
-  // Fill in VBO mapped memory with vertex information
-  glBindTexture(GL_TEXTURE_2D, Tex.TexID);
-  for I := Low(ParticleList) to High(ParticleList) do
-  begin
-
-    X2 := ParticleList[I].X + ParticleList[I].W;
-    Y2 := ParticleList[I].Y + ParticleList[I].H;
-
-    // Top right
-    Buffer[VERTEX_TOPRIGHT_OFFSET + X_OFFSET] := X2;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + Y_OFFSET] := ParticleList[I].Y;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + Z_OFFSET] := 0;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + R_OFFSET] := ParticleList[I].ColR;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + G_OFFSET] := ParticleList[I].ColG;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + B_OFFSET] := ParticleList[I].ColB;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + A_OFFSET] := ParticleList[I].Alpha;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + TEXX_OFFSET] := ParticleList[I].TexX1;
-    Buffer[VERTEX_TOPRIGHT_OFFSET + TEXY_OFFSET] := ParticleList[I].TexY1;
-
-    // Bottom right
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + X_OFFSET] := X2;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Y_OFFSET] := Y2;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + Z_OFFSET] := 0;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + R_OFFSET] := ParticleList[I].ColR;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + G_OFFSET] := ParticleList[I].ColG;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + B_OFFSET] := ParticleList[I].ColB;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + A_OFFSET] := ParticleList[I].Alpha;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + TEXX_OFFSET] := ParticleList[I].TexX2;
-    Buffer[VERTEX_BOTTOMRIGHT_OFFSET + TEXY_OFFSET] := ParticleList[I].TexY1;
-
-    // Bottom left
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + X_OFFSET] := ParticleList[I].X;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + Y_OFFSET] := Y2;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + Z_OFFSET] := 0;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + R_OFFSET] := ParticleList[I].ColR;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + G_OFFSET] := ParticleList[I].ColG;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + B_OFFSET] := ParticleList[I].ColB;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + A_OFFSET] := ParticleList[I].Alpha;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + TEXX_OFFSET] := ParticleList[I].TexX2;
-    Buffer[VERTEX_BOTTOMLEFT_OFFSET + TEXY_OFFSET] := ParticleList[I].TexY2;
-
-    // Top left
-    Buffer[VERTEX_TOPLEFT_OFFSET + X_OFFSET] := ParticleList[I].X;
-    Buffer[VERTEX_TOPLEFT_OFFSET + Y_OFFSET] := ParticleList[I].Y;
-    Buffer[VERTEX_TOPLEFT_OFFSET + Z_OFFSET] := 0;
-    Buffer[VERTEX_TOPLEFT_OFFSET + R_OFFSET] := ParticleList[I].ColR;
-    Buffer[VERTEX_TOPLEFT_OFFSET + G_OFFSET] := ParticleList[I].ColG;
-    Buffer[VERTEX_TOPLEFT_OFFSET + B_OFFSET] := ParticleList[I].ColB;
-    Buffer[VERTEX_TOPLEFT_OFFSET + A_OFFSET] := ParticleList[I].Alpha;
-    Buffer[VERTEX_TOPLEFT_OFFSET + TEXX_OFFSET] := ParticleList[I].TexX1;
-    Buffer[VERTEX_TOPLEFT_OFFSET + TEXY_OFFSET] := ParticleList[I].TexY2;
-    Buffer := Buffer + QUAD_STRIDE;
-  end;
-
-  // Upload our vertex data to the GPU
-  UploadArray(Bytes);
-
-  // Draw elements and update VBO and EBO positions
-  glDrawElements(GL_TRIANGLES, NumQuads * 6, GL_UNSIGNED_INT, PGLvoid(EBOCursor * SizeOf(GLuint)));
-  VBOCursor := VBOCursor + (NumQuads * 4 * VERTEX_STRIDE);
-  EBOCursor := EBOCursor + (NumQuads * 6);
   {$IFDEF DEBUG_MODE}
   RaiseExceptionIfError;
   {$ENDIF};
@@ -1690,8 +1593,6 @@ var
 begin
   WindowBoundary := Round(X * VertexW);
   NewX := (WindowBoundary * PixelW);
-  if (ScreenAct = 2) then
-    WindowBoundary := WindowBoundary + ScreenWPerScreen;
 
   // Partial update of the projection matrix based on the values that are actually changing
   // see SetOrthographicProjection() function for equations
@@ -1699,13 +1600,13 @@ begin
   begin
     ProjectionMatrix.data[0,0] := 2 / (RenderW - NewX);
     ProjectionMatrix.data[0,3] := -1 * ((RenderW + NewX) / (RenderW - NewX));
-    glViewport(WindowBoundary, ViewPortArray[1], (ScreenAct * ScreenWPerScreen) - WindowBoundary, ViewPortArray[3]);
+    glViewport(WindowBoundary, ViewPortArray[1], ScreenW - WindowBoundary, ViewPortArray[3]);
   end
   else
   begin
     ProjectionMatrix.data[0,0] := 2 / NewX;
     ProjectionMatrix.data[0,3] := -1;
-    glViewPort((ScreenAct - 1) * ScreenWPerScreen, ViewPortArray[1], WindowBoundary - (ScreenAct - 1) * ScreenWPerScreen, ViewPortArray[3]);
+    glViewPort(0, ViewPortArray[1], WindowBoundary, ViewPortArray[3]);
   end;
   UpdateTransformText := true;
   {$IFDEF DEBUG_MODE}
@@ -1726,18 +1627,6 @@ begin
   {$IFDEF DEBUG_MODE}
   RaiseExceptionIfError;
   {$ENDIF};
-end;
-
-// Reset various OpenGL state variables after ProjectM renders a frame, otherwise we get very odd glitches
-procedure TRenderer_OpenGLBase.ResetState();
-begin
-  inherited;
-  SetViewPort(ViewPortArray[0], ViewPortArray[1], ViewPortArray[2], ViewPortArray[3]);
-  glBlendFunc(GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA);
-  glDepthFunc(GL_LEQUAL);
-  SetDepthRange(0, 10);
-  if (SupportsFBO) then
-    glBindFramebuffer(GL_FRAMEBUFFER, 0);
 end;
 
 // Return framebuffer data, used for screenshot function. Caller is responsible for freeing return value
@@ -1786,10 +1675,9 @@ begin
   SupportsMipMap := true;
   GlyphTextureFormat := GL_RED;
   if ((MajorVersion > 3) or ((MajorVersion = 3) and (MinorVersion >= 3))) then
-    fSupportsProjectM := true;
 end;
 
-procedure TRenderer_OpenGL3.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string);
+procedure TRenderer_OpenGL3.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string);
 var
   Header: string;
   function GetVertexShader(const ShaderSource: string): string;
@@ -1817,6 +1705,8 @@ begin
   TextFragment := GetFragmentShader(TEXT_FRAGMENT_SHADER_SOURCE);
   LineStripVertex := GetVertexShader(LINE_STRIP_VERTEX_SHADER_SOURCE);
   LineStripFragment := GetFragmentShader(LINE_STRIP_FRAGMENT_SHADER_SOURCE);
+  ShapeVertex := GetVertexShader(SHAPE_VERTEX_SHADER_SOURCE);
+  ShapeFragment := GetFragmentShader(SHAPE_FRAGMENT_SHADER_SOURCE);
 end;
 
 constructor TRenderer_OpenGLES.Create(glcontext: TSDL_GLContext; MajorVersion, MinorVersion: integer);
@@ -1845,7 +1735,6 @@ begin
   if (MajorVersion >= 3) then
   begin
     SupportsVAO := true;
-    fSupportsProjectM := true;
     SupportsMappedBuffer := true;
     SupportsMipMap := true;
     GlyphTextureFormat := GL_RED;
@@ -1873,7 +1762,7 @@ begin
   SupportsFBO := true;
 end;
 
-procedure TRenderer_OpenGLES.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string);
+procedure TRenderer_OpenGLES.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string);
   function GetVertexShader(const ShaderSource: string): string;
   begin
     Result := StringReplace(ShaderSource, '[VTX_IN]', 'attribute', [rfReplaceAll]);
@@ -1893,6 +1782,8 @@ begin
   TextFragment := GetFragmentShader(TEXT_FRAGMENT_SHADER_SOURCE);
   LineStripVertex := GetVertexShader(LINE_STRIP_VERTEX_SHADER_SOURCE);
   LineStripFragment := GetFragmentShader(LINE_STRIP_FRAGMENT_SHADER_SOURCE);
+  ShapeVertex := GetVertexShader(SHAPE_VERTEX_SHADER_SOURCE);
+  ShapeFragment := GetFragmentShader(SHAPE_FRAGMENT_SHADER_SOURCE);
 end;
 
 constructor TRenderer_OpenGL2.Create(glcontext: TSDL_GLContext; MajorVersion, MinorVersion: integer);
@@ -1920,12 +1811,11 @@ begin
   if (GL_ARB_map_buffer_range) then
     SupportsMappedBuffer := true;
   SupportsMipMap := true;
-  fSupportsProjectM := false;
   SupportsFBO := false;
   GlyphTextureFormat := GL_LUMINANCE;
 end;
 
-procedure TRenderer_OpenGL2.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment: string);
+procedure TRenderer_OpenGL2.GetShaderSource(out MainVertex, MainFragment, TextFragment, LineStripVertex, LineStripFragment, ShapeVertex, ShapeFragment: string);
   function GetVertexShader(const ShaderSource: string): string;
   begin
     Result := GLSL_LEGACY_HEADER + ShaderSource;
@@ -1946,6 +1836,8 @@ begin
   TextFragment := GetFragmentShader(TEXT_FRAGMENT_SHADER_SOURCE);
   LineStripVertex := GetVertexShader(LINE_STRIP_VERTEX_SHADER_SOURCE);
   LineStripFragment := GetFragmentShader(LINE_STRIP_FRAGMENT_SHADER_SOURCE);
+  ShapeVertex := GetVertexShader(SHAPE_VERTEX_SHADER_SOURCE);
+  ShapeFragment := GetFragmentShader(SHAPE_FRAGMENT_SHADER_SOURCE);
 end;
 
 end.

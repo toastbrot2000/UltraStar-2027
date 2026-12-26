@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -1014,8 +1015,8 @@ begin
   // code using gluProject(). That was simlified by 2808a6c443ebe817c5a5fd51cf770504f6899452
   // and has been further simplifed for our use case.
 
-  if ((ScaleX <> 0) and (ScreenWPerScreen <> 0)) then
-    WidthScale := RenderW / (ScreenWPerScreen * ScaleX)
+  if ((ScaleX <> 0) and (ScreenW <> 0)) then
+    WidthScale := RenderW / (ScreenW * ScaleX)
   else
     WidthScale := 1;
   if ((ScaleY <> 0) and (ScreenH <> 0)) then
@@ -1235,23 +1236,103 @@ end;
  * TFTFontFace
  *}
 
+{*
+ * Sets the axes of a variable font, e.g. 'wght=600&wdth=112'
+ *}
+{$PUSH}{$POINTERMATH ON}
+procedure SetFontVariation(Face: FT_Face; const Variation: string);
+var
+  MMVar: PFT_MM_Var;
+  Coords: array of FT_Fixed;
+  Settings: TStringList;
+  Tag: string;
+  I: integer;
+begin
+  if (Variation = '') or (FT_Get_MM_Var(Face, MMVar) <> 0) then
+    Exit;
+  Settings := TStringList.Create;
+  try
+    Settings.Delimiter := '&';
+    Settings.DelimitedText := Variation;
+    SetLength(Coords, MMVar.num_axis);
+    for I := 0 to High(Coords) do
+    begin
+      Tag := Chr((MMVar.axis[I].tag shr 24) and 255) + Chr((MMVar.axis[I].tag shr 16) and 255) +
+             Chr((MMVar.axis[I].tag shr 8) and 255) + Chr(MMVar.axis[I].tag and 255);
+      Coords[I] := MMVar.axis[I].def;
+      if Settings.IndexOfName(Tag) >= 0 then
+        Coords[I] := FT_Fixed(StrToIntDef(Settings.Values[Tag], MMVar.axis[I].def shr 16)) shl 16;
+    end;
+    FT_Set_Var_Design_Coordinates(Face, Length(Coords), @Coords[0]);
+  finally
+    Settings.Free;
+    FT_Done_MM_Var(TFreeType.GetLibrary(), MMVar);
+  end;
+end;
+
+{$POP}
+
+// FreeType opens files in the code page of Windows only and fails in a folder
+// like "Jörg", so it gets the content. Every file is read once and kept, because
+// FreeType needs it as long as a face is in use.
+var
+  FontData: array of record
+    Name: string;
+    Bytes: TMemoryStream;
+  end;
+
+function FontContent(const Name: string): TMemoryStream;
+var
+  I: integer;
+  F: TBinaryFileStream;
+begin
+  for I := 0 to High(FontData) do
+    if FontData[I].Name = Name then
+      Exit(FontData[I].Bytes);
+  F := TBinaryFileStream.Create(Path(Name), fmOpenRead or fmShareDenyWrite);
+  try
+    Result := TMemoryStream.Create;
+    Result.CopyFrom(F, 0);
+  finally
+    F.Free;
+  end;
+  I := Length(FontData);
+  SetLength(FontData, I + 1);
+  FontData[I].Name := Name;
+  FontData[I].Bytes := Result;
+end;
+
  constructor TFTFontFace.Create(const Filename: IPath; Size: integer);
  var
    b1: Integer;
+   FontFile, Variation: string;
+   Content: TMemoryStream;
  begin
    inherited Create();
    b1:=3;
 
+   // a '?' separates the axes of a variable font from the file name
+   FontFile := Filename.ToNative;
+   Variation := '';
+   if Pos('?', FontFile) > 0 then
+   begin
+     Variation := Copy(FontFile, Pos('?', FontFile) + 1, MaxInt);
+     SetLength(FontFile, Pos('?', FontFile) - 1);
+   end;
+
    fFilename := Filename;
    fSize := Size;
    try
-     b1 := FT_New_Face(TFreeType.GetLibrary(), PChar(Filename.ToNative), 0, fFace);
+     Content := FontContent(FontFile);
+     b1 := FT_New_Memory_Face(TFreeType.GetLibrary(), Content.Memory, Content.Size, 0, fFace);
    except
      raise EFontError.Create('FT_New_Face: Error - Could not load font file to memory on Windows '''  + Filename.ToNative + '''');
    end;
    // load font information
    if (b1 <> 0) then
      raise EFontError.Create('FT_New_Face: Could not load font '''  + Filename.ToNative + '''');
+
+  SetFontVariation(fFace, Variation);
 
   // support scalable fonts only
   if (not FT_IS_SCALABLE(fFace)) then
@@ -2059,7 +2140,7 @@ begin
   if (Bitmap.pitch > 0) then
     BitmapBuffer := @Bitmap.buffer[0]
   else
-    BitmapBuffer := @Bitmap.buffer[(Bitmap.rows-1) * Abs(Bitmap.pitch)];
+    BitmapBuffer := PByteArray(PByte(Bitmap.buffer) + (PtrInt(Bitmap.rows) - 1) * Abs(Bitmap.pitch));
 
   // copy data to texture bitmap (upper line first).
   for Y := 0 to Bitmap.rows-1 do
@@ -2071,7 +2152,8 @@ begin
                           cTexSmoothBorder + Ceil(fOutset)];
     // get next lower line offset, use pitch instead of width as it tells
     // us the storage direction of the lines. In addition a line might be padded.
-    BitmapLine := @BitmapBuffer[Y * Bitmap.pitch];
+    // (large letters have more bytes than a PByteArray may be indexed with)
+    BitmapLine := PByteArray(PByte(BitmapBuffer) + PtrInt(Y) * Bitmap.pitch);
 
     // check for pixel mode and copy pixels
     // Should be 8 bit gray, but even with FT_RENDER_MODE_NORMAL, freetype

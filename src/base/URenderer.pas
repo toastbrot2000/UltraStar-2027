@@ -1,3 +1,4 @@
+// Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 {* UltraStar Deluxe - Karaoke Game
  *
  * UltraStar Deluxe is the legal property of its developers, whose names
@@ -81,6 +82,8 @@ type
   end;
   TQuadList = array of TQuad;
 
+  TTexture = class;
+
   TTriangle = record
     X1: single;
     Y1: single;
@@ -96,35 +99,33 @@ type
   end;
   TTriangleList = array of TTriangle;
 
-  TLineInfo = record
-    X1: single;
-    Y1: single;
-    X2: single;
-    Y2: single;
-    Z: single;
-    Thickness: single; // Specified in Window (pixel) coordinates, NOT the virtual 800x600 vertices
-    ColR: single;
-    ColG: single;
-    ColB: single;
-    Alpha: single;
-  end;
-  TLineList = array of TLineInfo;
+  TShapeKind = (
+    skRoundedBox,
+    skTriangle, // pointing up, W = side length
+    skCross,    // two diagonal strokes, Radius = half stroke width
+    skStar,     // four points
+    skSlant     // everything left of a slanted line, Radius = where it crosses the middle, from the center, Border = how much it leans, 1 = normal
+  );
 
-  TParticleInfo = record
-    X: single;
-    Y: single;
-    W: single;
-    H: single;
-    ColR: single;
-    ColG: single;
-    ColB: single;
-    Alpha: single;
-    TexX1: single;
-    TexY1: single;
-    TexX2: single;
-    TexY2: single;
+  // A shape with smooth edges. Coordinates need square units, see UCanvas.
+  TShape = record
+    Kind: TShapeKind;
+    X, Y, W, H: single;
+    Radius: single;
+    Border: single;  // border width, drawn inside the edge
+    Blur: single;    // soft edge for shadows, 0 = sharp
+    Pixel: single;   // size of one screen pixel
+    ColR, ColG, ColB, Alpha: single;
+    BorderR, BorderG, BorderB, BorderAlpha: single;
+    Texture: TTexture; // optional, colored with ColR..Alpha
+    Fade: boolean;        // the opacity changes from Alpha at the top to AlphaBottom
+    AlphaBottom: single;
+    Outside: boolean;     // draw only what lies outside of the sharp shape (shadow of a transparent shape)
+    Stripes: single;      // distance of diagonal dark stripes, 0 = none
+    ShineX, ShineW, Shine: single; // light band at ShineX, strength 0..1
+    Clip: boolean;        // show only the part inside of the clip rectangle
+    ClipX1, ClipY1, ClipX2, ClipY2: single;
   end;
-  TParticleList = array of TParticleInfo;
 
   TPoint = packed record
     X: single;
@@ -199,7 +200,6 @@ const
   CLEAR_DEPTH = 2;
 
 function TextureTypeToStr(TexType: TTextureType): string;
-function ParseTextureType(const TypeStr: string; Default: TTextureType): TTextureType;
 procedure AdjustPixelFormat(var TexSurface: PSDL_Surface; Typ: TTextureType);
 type
   PTextureEntry = ^TTextureEntry;
@@ -223,7 +223,6 @@ type
     protected
       TextureDatabase: TTextureDatabase;
       SWRendering: boolean;
-      fSupportsProjectM: boolean;
       Limit: integer;
       fMaxTextureSize: integer;
 
@@ -236,11 +235,8 @@ type
       procedure DrawQuads(QuadList: TQuadList); virtual; abstract;
       procedure DrawQuad(X, Y, Z, W, H, ColR, ColG, ColB, Alpha: single);
       procedure DrawTriangles(TriangleList: TTriangleList); virtual; abstract;
+      procedure DrawShape(const Shape: TShape); virtual; abstract;
       procedure DrawTriangle(X1, Y1, X2, Y2, X3, Y3, Z, ColR, ColG, ColB, Alpha: single);
-      procedure DrawLines(LineList: TLineList); virtual; abstract;
-      procedure DrawLine(X1, Y1, X2, Y2, Z, LineThickness, ColR, ColG, ColB, Alpha: single);
-      procedure DrawParticles(Texture: TTexture; ParticleList: TParticleList); virtual; abstract;
-      procedure DrawBoundedBox(X1, Y1, X2, Y2, Z, LineThickness, ColR, ColG, ColB, Alpha: single); virtual;
       procedure DrawLineStrip(PointList: TPointList; ScaleX, ScaleY, TranslateX, TranslateY, ColR, ColG, ColB, Alpha: single); virtual; abstract;
 
       // State changes
@@ -266,7 +262,6 @@ type
       procedure SetTextClipBoundary(X: single; Direction: ClippingDirection); virtual; abstract;
       procedure SetClipText(Enabled: boolean); virtual; abstract;
 
-      procedure ResetState(); virtual;
 
       // Texture loading functions
       function GetTexture(const Name: IPath; Typ: TTextureType): TTexture; overload;
@@ -292,7 +287,6 @@ type
       property ClipText: boolean write SetClipText;
       property SoftwareRendering: boolean read SWRendering;
       property VSync: boolean read GetVSync write SetVSync;
-      property SupportsProjectM: boolean read fSupportsProjectM;
       property MaxTextureSize: integer read fMaxTextureSize;
       property Error: boolean read GetError;
       property ErrorCode: integer read GetErrorCode;
@@ -551,103 +545,6 @@ begin
   DrawTriangles(TriangleList);
 end;
 
-// Convenience function to draw a single line
-procedure TRenderer.DrawLine(X1, Y1, X2, Y2, Z, LineThickness, ColR, ColG, ColB, Alpha: single);
-var
-  LineList: TLineList;
-begin
-  SetLength(LineList, 1);
-  LineList[0].X1 := X1;
-  LineList[0].Y1 := Y1;
-  LineList[0].X2 := X2;
-  LineList[0].Y2 := Y2;
-  LineList[0].Z := Z;
-  LineList[0].Thickness := LineThickness;
-  LineList[0].ColR := ColR;
-  LineList[0].ColG := ColG;
-  LineList[0].ColB := ColB;
-  LineList[0].Alpha := Alpha;
-  DrawLines(LineList);
-end;
-
-// To draw a bounded box, we break down the 4 segments into quads based on the requested line thickness (in pixels)
-procedure TRenderer.DrawBoundedBox(X1, Y1, X2, Y2, Z, LineThickness, ColR, ColG, ColB, Alpha: single);
-var
-  QuadList: TQuadList;
-  LineThicknessPixelW, LineThicknessPixelH: single;
-  HalfLineThicknessPixelW, HalfLineThicknessPixelH : single;
-begin
-  SetLength(QuadList, 4);
-
-  // Convert line thickness from window pixels to units of 800x600 vertices
-  LineThicknessPixelW := LineThickness * PixelW;
-  LineThicknessPixelH := LineThickness * PixelH;
-  HalfLineThicknessPixelW := 0.5 * LineThicknessPixelW;
-  HalfLineThicknessPixelH := 0.5 * LineThicknessPixelH;
-
-  // Snap vectices to nearest window (pixel) coordinates to prevent quantization artifacts
-  X1 := Round((X1 - HalfLineThicknessPixelW) * VertexW) * PixelW;
-  X2 := Round((X2 - HalfLineThicknessPixelW) * VertexW) * PixelW;
-  Y1 := Round((Y1 - HalfLineThicknessPixelH) * VertexH) * PixelH;
-  Y2 := Round((Y2 - HalfLineThicknessPixelH) * VertexH) * PixelH;
-
-  // Top Segment
-  QuadList[0].X := X1;
-  QuadList[0].Y := Y1;
-  QuadList[0].Z := Z;
-  QuadList[0].W := X2 + LineThicknessPixelW - X1;
-  QuadList[0].H := LineThicknessPixelH;
-  QuadList[0].Gradient := gdNone;
-  QuadList[0].ColR := ColR;
-  QuadList[0].ColG := ColG;
-  QuadList[0].ColB := ColB;
-  QuadList[0].Alpha := Alpha;
-
-  // Left segment
-  QuadList[1].X := X1;
-  QuadList[1].Y := Y1 + LineThicknessPixelH;
-  QuadList[1].Z := Z;
-  QuadList[1].W := LineThicknessPixelW;
-  QuadList[1].H := Y2 - (Y1 + LineThicknessPixelH);
-  QuadList[1].Gradient := gdNone;
-  QuadList[1].ColR := ColR;
-  QuadList[1].ColG := ColG;
-  QuadList[1].ColB := ColB;
-  QuadList[1].Alpha := Alpha;
-
-  // Bottom segment
-  QuadList[2].X := X1;
-  QuadList[2].Y := Y2;
-  QuadList[2].Z := Z;
-  QuadList[2].W := X2 - X1 + LineThicknessPixelW;
-  QuadList[2].H := LineThicknessPixelH;
-  QuadList[2].Gradient := gdNone;
-  QuadList[2].ColR := ColR;
-  QuadList[2].ColG := ColG;
-  QuadList[2].ColB := ColB;
-  QuadList[2].Alpha := Alpha;
-
-  // Right segment
-  QuadList[3].X := X2;
-  QuadList[3].Y := Y1 + LineThicknessPixelH;
-  QuadList[3].Z := Z;
-  QuadList[3].W := LineThicknessPixelW;
-  QuadList[3].H := Y2 - (Y1 + LineThicknessPixelH);
-  QuadList[3].Gradient := gdNone;
-  QuadList[3].ColR := ColR;
-  QuadList[3].ColG := ColG;
-  QuadList[3].ColB := ColB;
-  QuadList[3].Alpha := Alpha;
-
-  Renderer.DrawQuads(QuadList);
-end;
-
-procedure TRenderer.ResetState();
-begin
-  Blend := true;
-  DepthTest := true;
-end;
-
 {
  * SDL requires that some OpenGL-related attributes are set before creating the Window. So we
  * set these based on the intended rendering backend
@@ -778,25 +675,6 @@ end;
 function TextureTypeToStr(TexType: TTextureType): string;
 begin
   Result := TextureTypeStr[TexType];
-end;
-
-function ParseTextureType(const TypeStr: string; Default: TTextureType): TTextureType;
-var
-  TextureType:   TTextureType;
-  UpCaseStr: string;
-begin
-  UpCaseStr := UpperCase(TypeStr);
-  for TextureType := Low(TextureTypeStr) to High(TextureTypeStr) do
-  begin
-    if (UpCaseStr = UpperCase(TextureTypeStr[TextureType])) then
-    begin
-      Result := TextureType;
-      Exit;
-    end;
-  end;
-  //Log.LogInfo('Unknown texture type: "' + TypeStr + '". Using default texture type "'
-  //    + TextureTypeToStr(Default) + '"', 'UTexture.ParseTextureType');
-  Result := Default;
 end;
 
 procedure AdjustPixelFormat(var TexSurface: PSDL_Surface; Typ: TTextureType);

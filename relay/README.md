@@ -49,10 +49,12 @@ with one Durable Object. The free plan is enough for a party.
   alike only one. A code ends with its room, when the game makes new keys (C on
   the TV) and after 12 hours at the latest. Guessing is limited per 15 minutes:
   6 wrong codes per phone, 20 per network (IPv4 /24, IPv6 /48), 60 for everybody;
-  after that only networks without a wrong try still get one, so guessers cannot
-  lock out guests who type their code right. Wrong, ended and blocked codes get
-  the same answer. With one code open, guessing within these limits finds it in
-  about 1 of 2000 evenings; somebody with a thousand networks gets about 1 in 100.
+  after that only networks without a wrong try still get one, so a few guessers
+  cannot lock out guests who type their code right; after 300 nobody, until the
+  quarter of an hour is over (the QR code still works). Wrong, ended and blocked
+  codes get the same answer. With one code open for 12 hours, a guesser from a few
+  networks finds it in about 1 of 1800 evenings; one with hundreds of networks,
+  always at the ceiling, in about 1 of 180.
   A hit gives what the QR code gives: wishing songs for that evening.
   A relay from before the codes simply sends none, and the TV shows only the QR code.
 

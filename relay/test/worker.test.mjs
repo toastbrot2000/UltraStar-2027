@@ -37,10 +37,11 @@ function world() {
     },
   };
   let codes;
+  const codeStore = storage();
   const CODES = {
     idFromName: (name) => name,
     get: () => {
-      codes ??= new Codes({ storage: storage() });
+      codes ??= new Codes({ storage: codeStore });
       return { fetch: (url, init) => codes.fetch(new Request(url, { ...init, duplex: 'half' })) };
     },
   };
@@ -57,7 +58,8 @@ function world() {
   };
   const open = async () => (await (await game('/open')).json()).room;
   const end = async (room) => game('/' + room + '/close');
-  return { call, game, phone, open, end, rooms };
+  const forgetCodes = () => { codes = undefined; };
+  return { call, game, phone, open, end, rooms, forgetCodes };
 }
 
 const b64 = (s) => Buffer.from(s).toString('base64');
@@ -305,10 +307,21 @@ test('guessing: wrong, ended and blocked look the same, and stop early', async (
   const blocked = await typed(w, '/' + code, '10.0.0.1');
   assert.equal(blocked.status, 404);
   assert.equal(await blocked.text(), missText);
-  assert.equal((await typed(w, '/' + code, '10.0.0.2')).status, 303, 'other guests go on');
-  // everybody together: 60 wrong tries
-  for (let i = 0; i < 60; i++) await typed(w, '/' + wrong, '10.1.' + Math.floor(i / 5) + '.' + (i % 5));
-  assert.equal((await typed(w, '/' + code, '10.0.0.3')).status, 404);
+  assert.equal((await typed(w, '/' + code, '10.0.0.2')).status, 303, 'others in the same Wi-Fi go on');
+  // a whole network: 20 wrong tries
+  for (let i = 0; i < 14; i++) await typed(w, '/' + wrong, '10.0.0.' + (20 + i));
+  assert.equal((await typed(w, '/' + code, '10.0.0.3')).status, 404, 'the /24 has used up its tries');
+  assert.equal((await typed(w, '/' + code, '10.0.1.3')).status, 303);
+  // everybody together: 60 wrong tries; then only networks without a miss get a try
+  for (let i = 0; i < 40; i++) await typed(w, '/' + wrong, '10.2.' + i + '.1');
+  assert.equal((await typed(w, '/' + wrong, '10.3.0.1')).status, 404);
+  assert.equal((await typed(w, '/' + code, '10.3.0.2')).status, 404, 'a network that missed, after everybody used up theirs');
+  assert.equal((await typed(w, '/' + code, '10.4.0.1')).status, 303, 'a guest who types it right still gets in');
+  // IPv6: one /48 counts as one network
+  for (let i = 0; i < 20; i++) await typed(w, '/' + wrong, '2001:db8:5:' + i.toString(16) + '::1');
+  assert.equal((await typed(w, '/' + code, '2001:db8:5:ff::1')).status, 404);
+  // what cannot be a code is not looked up and costs nothing
+  assert.equal((await typed(w, '/j?c=hello', '10.5.0.1')).status, 404);
   // a quarter of an hour later it counts anew
   const now = Date.now;
   Date.now = () => now() + 15 * 60000 + 1;
@@ -331,6 +344,19 @@ test('a code ends after twelve hours, even if the room is still open', async () 
   } finally {
     Date.now = now;
   }
+  await w.end(room);
+});
+
+test('the counts outlive the object that keeps the codes', async () => {
+  const w = world();
+  const room = await w.open();
+  const code = await codeOf(w, room);
+  const wrong = code === 'CCCCC' ? 'DDDDD' : 'CCCCC';
+  for (let i = 0; i < 6; i++) await typed(w, '/' + wrong, '10.9.0.1');
+  // Cloudflare may drop the object between two questions: a new one reads the same storage
+  w.forgetCodes();
+  assert.equal((await typed(w, '/' + code, '10.9.0.1')).status, 404);
+  assert.equal((await typed(w, '/' + code, '10.8.0.1')).status, 303);
   await w.end(room);
 });
 

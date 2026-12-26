@@ -36,6 +36,7 @@ const CODE_HOURS = 12;          // at most; a code ends with its room anyway
 // guessing: wrong codes within this window, per phone and for everybody
 const MISS_WINDOW_MS = 15 * 60000;
 const MAX_MISSES_EACH = 6;
+const MAX_MISSES_WIDE = 20;     // a whole IPv4 /24 or IPv6 /48 together
 const MAX_MISSES_ALL = 60;
 const GUEST = /^[0-9a-f]{32}$/;
 
@@ -150,6 +151,13 @@ function codePage(wrong) {
   });
 }
 
+// the wider network around a phone, for the guessing limits: IPv4 /24, IPv6 /48
+function wideOf(address) {
+  const one = phoneOf(address);
+  if (one.includes(':')) return one.split(':').slice(0, 3).join(':') + '::/48';
+  return one.split('.').slice(0, 3).join('.') + '.0/24';
+}
+
 // the body of a phone's question, null when it is larger than allowed
 async function readSmall(request) {
   if (!request.body) return '';
@@ -234,9 +242,12 @@ export default {
       const typed = url.pathname === '/j' ? url.searchParams.get('c') : decodeURIComponent(parts[1]);
       // everything else that is not a code stays as unknown as before
       if (url.pathname !== '/j' && !asCode(typed)) return plain(404);
+      // what cannot be a code is not looked up and uses up nobody's tries
+      if (!asCode(typed)) return codePage(true);
+      const ip = request.headers.get('CF-Connecting-IP') || '';
       const found = await env.CODES.get(env.CODES.idFromName('codes')).fetch('https://codes/find', {
         method: 'POST',
-        headers: { 'X-Code': asCode(typed), 'X-Who': phoneOf(request.headers.get('CF-Connecting-IP') || '') },
+        headers: { 'X-Code': asCode(typed), 'X-Who': phoneOf(ip), 'X-Wide': wideOf(ip) },
       });
       if (found.status !== 200) return codePage(true);
       const { room, guest } = await found.json();
@@ -262,9 +273,6 @@ export default {
 export class Codes {
   constructor(state) {
     this.state = state;
-    this.misses = new Map();    // phone -> wrong tries in this window
-    this.missesAll = 0;
-    this.window = Date.now();
   }
 
   async fetch(request) {
@@ -283,7 +291,10 @@ export class Codes {
       if (ROOM.test(room || '')) await this.drop(room);
       return json({ ok: true });
     }
-    if (what === '/find') return this.find(request.headers.get('X-Code') || '', (request.headers.get('X-Who') || '').slice(0, 64));
+    if (what === '/find') {
+      const h = (name) => (request.headers.get(name) || '').slice(0, 64);
+      return this.find(h('X-Code'), h('X-Who'), h('X-Wide'));
+    }
     return plain(404);
   }
 
@@ -292,19 +303,28 @@ export class Codes {
     if (old) await this.state.storage.delete(['c:' + old, 'r:' + room]);
   }
 
-  async find(code, who) {
-    if (Date.now() - this.window >= MISS_WINDOW_MS) {
-      this.misses.clear();
-      this.missesAll = 0;
-      this.window = Date.now();
-    }
-    // too many wrong tries: nothing is looked up any more, the answer stays the same
-    if (this.missesAll >= MAX_MISSES_ALL || (this.misses.get(who) || 0) >= MAX_MISSES_EACH) return plain(404);
+  // the wrong tries of this window, kept in storage so that they outlive the object
+  async tries() {
+    let t = await this.state.storage.get('tries');
+    if (!t || Date.now() - t.since >= MISS_WINDOW_MS) t = { since: Date.now(), all: 0, each: {}, wide: {} };
+    return t;
+  }
+
+  async find(code, who, wide) {
+    const t = await this.tries();
+    const mine = t.each[who] || 0;
+    const near = t.wide[wide] || 0;
+    // too many wrong tries from here or its network: nothing is looked up, the answer stays the same.
+    // Too many from everybody: only networks that have not missed yet still get a try,
+    // so that guessers cannot lock out the guests who type their code right
+    if (mine >= MAX_MISSES_EACH || near >= MAX_MISSES_WIDE || (t.all >= MAX_MISSES_ALL && near > 0)) return plain(404);
     const entry = code ? await this.state.storage.get('c:' + code) : undefined;
     if (entry && entry.until > Date.now()) return json({ room: entry.room, guest: entry.guest });
     if (entry) await this.state.storage.delete(['c:' + code, 'r:' + entry.room]);
-    this.misses.set(who, (this.misses.get(who) || 0) + 1);
-    this.missesAll++;
+    t.all++;
+    t.each[who] = mine + 1;
+    t.wide[wide] = near + 1;
+    await this.state.storage.put('tries', t);
     return plain(404);
   }
 }
@@ -440,7 +460,8 @@ export class Room {
     let n = 0;
     while (n < this.queue.length && n < MAX_CALLS && !this.queue[n].url.startsWith('/api/cover/')) n++;
     const calls = this.queue.splice(0, Math.min(this.queue.length, MAX_CALLS, n + MAX_PICTURES));
-    return json(code ? { calls, code } : { calls });
+    // the code as it is now: a newer round may have brought a new key meanwhile
+    return json(this.code ? { calls, code: this.code } : { calls });
   }
 
   async fromPhone(request) {

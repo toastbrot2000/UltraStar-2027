@@ -21,8 +21,9 @@ unit UPhoneRelay;
  * from any thread and also ends a question that waits for the relay.
  *
  * The protocol, see relay/README.md: POST /game/open gives a room,
- * POST /game/<room>/next hands in the answers of the last round and waits
- * for new questions.
+ * POST /game/<room>/next hands in the answers of the last round and the
+ * guests' key, and waits for new questions; a relay that knows short codes
+ * answers with the code for that key too.
  *}
 
 interface
@@ -42,11 +43,15 @@ uses
 type
   TPhoneAnswerFunc = function(const C: TCall): TAnswer of object;
   TPhoneRoomEvent = procedure(const Room: string) of object;
+  TPhoneKeyFunc = function: string of object;
 
   TPhoneRelay = class(TThread)
     private
       fAnswer: TPhoneAnswerFunc;
       fOnRoom: TPhoneRoomEvent;
+      fGuest: TPhoneKeyFunc;
+      fOnCode: TPhoneRoomEvent;
+      fCode: string;           // the short code the TV shows last
       fSecure: boolean;
       fHost: string;
       fPort: integer;
@@ -58,17 +63,22 @@ type
       procedure Problem(const What: string);
       procedure Pause(Ms: integer);
       function Handle(Calls: TJSONArray): RawByteString;
+      procedure SetCode(const Code: string);
+      procedure CloseRoom(const Room: string);
     protected
       procedure Execute; override;
     public
-      // Answer is called for every question of a phone, Room when the room changes ('' = none); both in this thread
-      constructor Create(Answer: TPhoneAnswerFunc; Room: TPhoneRoomEvent; const Url, Token: string);
+      // Answer is called for every question of a phone, Room when the room changes ('' = none),
+      // Guest for the guests' key and Code when the short code changes ('' = none); all in this thread
+      constructor Create(Answer: TPhoneAnswerFunc; Room: TPhoneRoomEvent; Guest: TPhoneKeyFunc; Code: TPhoneRoomEvent; const Url, Token: string);
       destructor Destroy; override;
       procedure Stop;          // also ends a question that is waiting
   end;
 
 // https://host[:port][/path] of the relay; plain http only on this computer, for tests
 function SplitRelayUrl(const Url: string; out Secure: boolean; out Host: string; out Port: integer; out Prefix: string): boolean;
+// a short code as the relay may send it, '' for anything else
+function OnlyRoomCode(const S: string): string;
 
 implementation
 
@@ -84,6 +94,22 @@ const
   RELAY_RETRY_MS = 10000;
   RELAY_ROOM_CHARS = 16;
   RELAY_ROUND_BYTES = 3 * 1024 * 1024; // answers of one round; the rest are asked again
+  CODE_SIGNS = 'CDFHJKMNPRTVWX23456789';  // as in relay/worker.js
+  CODE_MIN = 4;
+  CODE_MAX = 8;
+
+function OnlyRoomCode(const S: string): string;
+var
+  I: integer;
+begin
+  Result := '';
+  if (Length(S) < CODE_MIN) or (Length(S) > CODE_MAX) then
+    Exit;
+  for I := 1 to Length(S) do
+    if Pos(S[I], CODE_SIGNS) = 0 then
+      Exit;
+  Result := S;
+end;
 
 // https://host[:port][/path]; plain http only on this computer, for tests
 function SplitRelayUrl(const Url: string; out Secure: boolean; out Host: string; out Port: integer; out Prefix: string): boolean;
@@ -127,11 +153,13 @@ begin
   Result := true;
 end;
 
-constructor TPhoneRelay.Create(Answer: TPhoneAnswerFunc; Room: TPhoneRoomEvent; const Url, Token: string);
+constructor TPhoneRelay.Create(Answer: TPhoneAnswerFunc; Room: TPhoneRoomEvent; Guest: TPhoneKeyFunc; Code: TPhoneRoomEvent; const Url, Token: string);
 begin
   inherited Create(true);
   fAnswer := Answer;
   fOnRoom := Room;
+  fGuest := Guest;
+  fOnCode := Code;
   fToken := Token;
   fClient := TWebClient.Create('UltraStar 2027', false);
   if not SplitRelayUrl(Url, fSecure, fHost, fPort, fPrefix) then
@@ -158,6 +186,15 @@ begin
   Until_ := GetTickCount64 + QWord(Ms);
   while not Terminated and (GetTickCount64 < Until_) do
     Sleep(50);
+end;
+
+procedure TPhoneRelay.SetCode(const Code: string);
+begin
+  if Code = fCode then
+    Exit;
+  fCode := Code;
+  if Assigned(fOnCode) then
+    fOnCode(Code);
 end;
 
 procedure TPhoneRelay.Stop;
@@ -272,7 +309,7 @@ end;
 
 procedure TPhoneRelay.Execute;
 var
-  Room, Replies: RawByteString;
+  Room, Replies, Guest: RawByteString;
   Answer: RawByteString;
   Code: integer;
   Data: TJSONData;
@@ -321,7 +358,10 @@ begin
       Replies := '';
     end;
 
-    Answer := Post('/game/' + Room + '/next', '{"replies":[' + Replies + ']}', RELAY_WAIT_S, Code);
+    Guest := '';
+    if Assigned(fGuest) then
+      Guest := OnlyHex(fGuest(), 64);
+    Answer := Post('/game/' + Room + '/next', '{"replies":[' + Replies + '],"guest":"' + Guest + '"}', RELAY_WAIT_S, Code);
     Replies := '';
     if Terminated then
       Break;
@@ -329,6 +369,7 @@ begin
     begin
       // the room is gone, the TV gets a new code
       Room := '';
+      SetCode('');
       fOnRoom('');
       Continue;
     end;
@@ -348,6 +389,9 @@ begin
       except
         Data := nil;
       end;
+      if Data is TJSONObject then
+        // an older relay knows no codes: then there is none
+        SetCode(OnlyRoomCode(TJSONObject(Data).Get('code', '')));
       if (Data is TJSONObject) and (TJSONObject(Data).Find('calls') is TJSONArray) then
         Replies := Handle(TJSONArray(TJSONObject(Data).Find('calls')));
     except
@@ -359,6 +403,29 @@ begin
     end;
     Data.Free;
   end;
+  // the game ends: close the room, so that its code and its QR code end now and
+  // not only after a quarter of an hour; briefly, a slow network must not hold up the end
+  if Room <> '' then
+    CloseRoom(Room);
+end;
+
+procedure TPhoneRelay.CloseRoom(const Room: string);
+var
+  Client: TWebClient;
+  Answer: TMemoryStream;
+  Code: integer;
+begin
+  Client := TWebClient.Create('UltraStar 2027', false);
+  Answer := TMemoryStream.Create;
+  try
+    Client.Ask('POST', fHost, fPort, fSecure, fPrefix + '/game/' + Room + '/close',
+      'Content-Type: application/json'#13#10'Authorization: Bearer ' + fToken + #13#10, '{}',
+      Timeouts(1000, 1000, 1000, 1000), Answer, 4096, Code);
+  except
+    // nothing to do: the relay closes the room by itself later
+  end;
+  Answer.Free;
+  Client.Free;
 end;
 
 end.

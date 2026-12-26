@@ -39,6 +39,7 @@ uses
   Classes,
   sdl2,
   UCommon,
+  UPartyHold,
   UPartyRules,
   UProfiles,
   USong,
@@ -77,6 +78,7 @@ type
       fKept: array[0..MAX_CREW-1] of TPartyScore; // what each microphone sang, until the round is judged
       fShare: single;          // the voice of the record now, 0..1
       fLevel: single;          // earn your backup: how loud it should be, 0..1
+      fHold: THoldLine;        // hold the line: form and who is out
       fTicked: cardinal;
       fColors: array[0..1] of integer;
       fSingers: array[0..IMaxPlayerCount-1] of TProfile; // before the party
@@ -153,6 +155,10 @@ type
       function SinceLight(Now: real): real;    // seconds since a blackout ended, 999 = not yet
       function InBlackout(Now: real): boolean;
       function BackupLevel: single;             // earn your backup: the voice of the record, 0..1
+      function HoldLine(Now: real): single;     // hold the line: its height now, 0..1
+      function HoldForm(P: integer): single;    // the form of microphone P, 0..1
+      function HoldOut(P: integer): boolean;
+      procedure Hold(Points1, Points2: integer); // what is on the screen; ends the song when somebody is out
       procedure Race(Points1, Points2: integer); // what is on the screen
       function RaceWinner: integer; // -1 = nobody yet
   end;
@@ -190,7 +196,7 @@ const
   DICE_THROWS = 2;
   FADE_IN = 5;
   FADE_OUT = 2;
-  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'FINAL');
+  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'HOLD', 'FINAL');
   BLACKOUT_LINES = 3;
   SHARE_FADE = 1.2;  // seconds from full voice to none
   BACKUP_EARN = 0.12; // a good line: about eight of them and the record is silent
@@ -631,7 +637,7 @@ begin
   if Result or (PartyMics = 0) then
     Exit;
   Rules.Mics := 1;
-  if Round.Kind in [rkRace, rkSwap] then
+  if Round.Kind in [rkRace, rkSwap, rkHold] then
     Redraw
   else
     Stage := stCard;
@@ -675,6 +681,7 @@ begin
   end;
   fLines[0] := '';
   fLines[1] := '';
+  fHold.Start;
   if Turn = 0 then
     // only where the track without the voice really plays, and the voice is loud enough to miss it
     Round.Twist := Rules.TwistFor(Round, AudioPlayback.HasInstrumentalTrack and (Ini.VocalsVolume > 30));
@@ -789,6 +796,8 @@ begin
   else
   begin
     Rules.Sung(Offer[Chosen]);
+    Round.Held[0] := not fHold.Out[0];
+    Round.Held[1] := not fHold.Out[1];
     Outcome := Rules.Judge(Round, fPoints[0], fPoints[1]);
     Rules.Book(Round, Outcome);
     Save(2);
@@ -1047,6 +1056,8 @@ begin
       fLines[P] := fLines[P] + ',';
     fLines[P] := fLines[P] + IntToStr(Rating);
   end;
+  if Running and (Round.Kind = rkHold) and (fWon = 0) then
+    fHold.Rated(P, Rating, LyricsState.GetCurrentTime(), fFirstStart, fPartEnd);
   if not Running or (Round.Twist <> twBackup) then
     Exit;
   if Rating >= 6 then
@@ -1081,6 +1092,32 @@ begin
   Result := fLevel;
 end;
 
+function TParty.HoldLine(Now: real): single;
+begin
+  Result := fHold.LineAt(Now, fFirstStart, fPartEnd);
+end;
+
+function TParty.HoldForm(P: integer): single;
+begin
+  Result := fHold.Form[EnsureRange(P, 0, 1)];
+end;
+
+function TParty.HoldOut(P: integer): boolean;
+begin
+  Result := fHold.Out[EnsureRange(P, 0, 1)];
+end;
+
+procedure TParty.Hold(Points1, Points2: integer);
+begin
+  if (Round.Kind <> rkHold) or (fWon <> 0) or (fHold.InCount = 2) then
+    Exit;
+  fPoints[0] := Points1;
+  fPoints[1] := Points2;
+  fWon := SDL_GetTicks;
+  AudioPlayback.Fade(RACE_END / 1000, 0);
+  AudioPlayback.PlaySound(SoundLib.Start);
+end;
+
 procedure TParty.Race(Points1, Points2: integer);
 begin
   if (Round.Kind <> rkRace) or (fWon <> 0) or (Max(Points1, Points2) < Round.Target) then
@@ -1095,8 +1132,12 @@ end;
 function TParty.RaceWinner: integer;
 begin
   Result := -1;
-  if fWon <> 0 then
-    Result := Ord(fPoints[1] > fPoints[0]);
+  if fWon = 0 then
+    Exit;
+  Result := Ord(fPoints[1] > fPoints[0]);
+  // hold the line: whoever is still in; both out at once: the points
+  if (Round.Kind = rkHold) and (fHold.InCount = 1) then
+    Result := Ord(fHold.Out[0]);
 end;
 
 // the second line, the fourth line ...

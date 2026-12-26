@@ -898,7 +898,7 @@ const
   TONES: array[0..4] of single = (0.62, 0.3, 0.46, 0.14, 0.4);
   WORDS: array[0..3] of single = (0.2, 0.32, 0.14, 0.22);
 var
-  T, X, Y, H, A: single;
+  T, X, Y, H, A, W2: single;
   I, Row: integer;
 begin
   H := 250;
@@ -915,7 +915,7 @@ begin
     end;
     Exit;
   end;
-  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace]) then
+  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace, rkHold]) then
   begin
     TextMid('VS', MidX, MidY, 150, wtBlack, White, EaseOut(Phase(420, 260)), alCenter, 1);
     Exit;
@@ -948,6 +948,17 @@ begin
             A := A + (W - 68) * WORDS[(I + Row) mod 4] + 10;
           end;
         end;
+    rkHold:
+      begin
+        // the line moves right; one bar stays ahead of it, the other one falls behind and fades
+        A := X + 30 + T * 0.7 * (W - 92);
+        for I := 0 to 1 do
+        begin
+          W2 := IfThen(I = 0, 0.82, 0.62 - 0.25 * T) * (W - 92);
+          Box(X + 30, Y + 78 + 64 * I, Max(34, W2), 34, 17, Party.Colors[I], IfThen((I = 1) and (X + 30 + W2 < A), 0.3, 1));
+        end;
+        Box(A - 4, Y + 34, 8, H - 68, 4, RGB(GOLD));
+      end;
     rkRace:
       begin
         Box(X + W - 62, Y + 34, 8, H - 68, 4, RGB(GOLD));
@@ -1522,6 +1533,7 @@ var
     Ink: TRGB;
     K: integer;
     Size, A, TextX: single;
+    S: UTF8String;
 
     procedure Face(G: TGuest; X: single);
     begin
@@ -1555,6 +1567,16 @@ var
     while (Size > 80) and (TextW(Thousands(J.Points[N]), Size, wtBlack) > W) do
       Size := Size - 6;
     TextMid(Thousands(Round(J.Points[N] * Grown)), X - Size * 0.03, 556, Size, wtBlack, Ink);
+
+    // whether the line was held, once the points have counted up
+    if R.Kind = rkHold then
+    begin
+      if R.Held[N] then
+        S := Tr('UI_PT_HELD')
+      else
+        S := Tr('UI_PT_FELL');
+      TextMid(FitText(S, W, 36, wtBold), X, 812, 36, wtBold, Ink, EaseOut(Phase(COUNT_TIME + 300, 300)));
+    end;
 
     if R.Kind = rkFinal then
       Exit;

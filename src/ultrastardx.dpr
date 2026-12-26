@@ -145,6 +145,7 @@ uses
 
 
   UParty            in 'base\UParty.pas',
+  UPartyHold        in 'base\UPartyHold.pas',
   UPartyRules       in 'base\UPartyRules.pas',
   UPartyScores      in 'base\UPartyScores.pas',
   USinging          in 'base\USinging.pas',

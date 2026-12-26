@@ -1395,7 +1395,9 @@ var
 begin
   Now := LyricsState.GetCurrentTime();
   if Party.Round.Kind = rkRace then
-    Party.Race(fShown[0], fShown[1]);
+    Party.Race(fShown[0], fShown[1])
+  else if Party.Round.Kind = rkHold then
+    Party.Hold(fShown[0], fShown[1]);
 
   // it is over, nothing to sing any more
   if Party.RaceWinner >= 0 then
@@ -1403,7 +1405,10 @@ begin
     Box(-2, -2, UIW + 4, UIH + 4, 0, Black);
     Face := Party.FaceOf(Party.RaceWinner);
     Portrait(Face.Texture, FaceName(Face.Name), UIW / 2 - 170, 250, 340, ColorOf(Party.RaceWinner));
-    Text := Format(Tr('UI_PT_RACE_WON'), [ScreenSing.PlayerNames[Party.RaceWinner + 1]]);
+    if Party.Round.Kind = rkHold then
+      Text := Format(Tr('UI_PT_HOLD_WON'), [ScreenSing.PlayerNames[Party.RaceWinner + 1]])
+    else
+      Text := Format(Tr('UI_PT_RACE_WON'), [ScreenSing.PlayerNames[Party.RaceWinner + 1]]);
     W := Min(120, 120 * (UIW - 2 * UIEdge) / Max(1, TextW(Text, 120, wtBlack)));
     TextMid(Text, UIW / 2, 720, W, wtBlack, White, 1, alCenter);
     Exit;
@@ -1422,6 +1427,12 @@ begin
   end
   else if Party.Round.Kind = rkRace then
     Bars(Format(Tr('UI_PT_UP_TO'), [Thousands(Party.Round.Target)]), [fShown[0], fShown[1]], Party.Round.Target)
+  else if Party.Round.Kind = rkHold then
+  begin
+    // the form of both, the line moves to the right; nobody falls out in the middle of a line
+    Bars(Tr('UI_PT_HOLD_NOW'), [Round(Party.HoldForm(0) * 1000), Round(Party.HoldForm(1) * 1000)], 1000);
+    Box(UIW / 2 - BAR_W / 2 + BAR_W * Party.HoldLine(Now) - 3, 130, 6, 52, 3, RGB(GOLDEN));
+  end
   else if (Party.Round.Twist = twBackup) and (Left = 0) then
   begin
     // how loud the record still sings along: a bar that empties with every good line

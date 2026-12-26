@@ -806,6 +806,12 @@ begin
     errnum := av_read_frame(fFormatContext, AVPacket);
     if (errnum < 0) then
     begin
+      // No packet was read: free it now, the paths below that flush the
+      // decoder and go on would otherwise lose it at the end of every video.
+      // After basisbit's cleanup in USDX pull request #1522 (commit 4e2c96f7,
+      // via UltraStar CE pull request #560), GPL-2.0-or-later.
+      av_packet_free(@AVPacket);
+
       // failed to read a frame, check reason
 
       pbIOCtx := fFormatContext^.pb;
@@ -822,7 +828,6 @@ begin
       if (urlError <> 0) then
       begin
         Log.LogError('Video decoding file error', 'TVideoPlayback_FFmpeg.DecodeFrame');
-        av_packet_free(@AVPacket);
         Exit;
       end;
 
@@ -838,7 +843,6 @@ begin
 
       // error occured, log and exit
       Log.LogError('Video decoding error: ' + IntToStr(errnum), 'TVideoPlayback_FFmpeg.DecodeFrame');
-      av_packet_free(@AVPacket);
       Exit;
     end;
 

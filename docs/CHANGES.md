@@ -36,6 +36,7 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 - Playlist names may hold any character. A slash or a question mark in one could overwrite another list or stop the game. Names that Windows keeps for devices (CON, NUL, COM1 and so on, also with an extension) get a "_" in front of the file name, as UltraStar CE found (pull request #655).
 - A damaged score file no longer stops the start. It is kept beside the new one.
 - The frame limiter missed screen refreshes.
+- Videos: a decoder error no longer freezes the game, the video stops instead (commit by Daniel Gruss from UltraStar CE, d8f1526d). A packet is no longer lost at the end of every video (after basisbit, USDX pull request #1522).
 - The last moment of a song counts: when the music ends right after the last note, the game listens on for the microphone delay, so the end of that note is scored (before, about 80 to 140 ms of it were lost). Found by Daniel Gruss for UltraStar CE (commit e1978281); own, smaller code.
 - Playlists keep songs that are missing at the moment instead of dropping them when they are saved. Two tests from UltraStar CE's pull request #654 cover it: the whole library missing, and a song that comes back landing in its old place.
 - A microphone that is plugged in after the start is found.

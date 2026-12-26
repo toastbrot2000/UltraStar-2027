@@ -1,5 +1,5 @@
-# Builds the game and the installer for Windows, runs the unit tests, then installs the
-# game and starts it once without a window. The installer is kept with the run.
+# Builds the game for Windows, runs the unit tests and starts the game once without a window.
+# For a release (release.yml) it also builds the installer and starts the installed game.
 # Building the DLLs and the toolchain follow the workflow of UltraStar Deluxe, the check
 # of the finished package and the caching follow the one of UltraStar CE (GPL-2.0-or-later).
 name: Windows
@@ -11,13 +11,22 @@ on:
   pull_request:
     paths-ignore: ['**.md', 'docs/**', 'relay/**', '.github/ISSUE_TEMPLATE/**']
   workflow_dispatch:
+    inputs:
+      installer:
+        description: Build the installer too
+        type: boolean
+        default: false
   workflow_call:
+    inputs:
+      installer:
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 concurrency:
-  group: windows-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}
+  group: windows-${{ github.ref == 'refs/heads/main' && github.sha || github.ref }}${{ inputs.installer && '-installer' || '' }}
   cancel-in-progress: true
 
 jobs:
@@ -121,44 +130,45 @@ jobs:
           export PATH="$PATH:/c/FPC/$FPC_VERSION/bin/i386-win32"
           sh test/run.sh
 
-      - name: Get Inno Setup, and OpenGL in software for the start
+      - name: Build the installer and install the game
+        if: inputs.installer
         shell: pwsh
         run: |
-          function Load($url, $sha, $file) {
-            curl.exe -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o $file $url
-            if ($LASTEXITCODE -ne 0) { throw "Not loaded: $url" }
-            if ((Get-FileHash $file).Hash -ne $sha) { throw "Wrong checksum: $url" }
-          }
           $tag = "is-" + $env:INNO_VERSION.Replace(".", "_")
-          Load "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION-x64.exe" $env:INNO_SHA256 "$env:RUNNER_TEMP\inno.exe"
+          curl.exe -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$env:RUNNER_TEMP\inno.exe" "https://github.com/jrsoftware/issrc/releases/download/$tag/innosetup-$env:INNO_VERSION-x64.exe"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup not loaded" }
+          if ((Get-FileHash "$env:RUNNER_TEMP\inno.exe").Hash -ne $env:INNO_SHA256) { throw "Wrong checksum: Inno Setup" }
           $r = Start-Process "$env:RUNNER_TEMP\inno.exe" "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /CURRENTUSER /DIR=$env:RUNNER_TEMP\inno" -Wait -PassThru
           if ($r.ExitCode -ne 0) { throw "Inno Setup ended with $($r.ExitCode)" }
-          Load "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-mingw.7z" $env:MESA_SHA256 "$env:RUNNER_TEMP\mesa.7z"
-          7z x "$env:RUNNER_TEMP\mesa.7z" "-o$env:RUNNER_TEMP\mesa" -y | Out-Null
-          if ($LASTEXITCODE -ne 0) { throw "Mesa not unpacked" }
+          $env:ISCC = "$env:RUNNER_TEMP\inno\ISCC.exe".Replace("\", "/")
+          $env:STRIP = "/ucrt64/bin/strip.exe"
+          $env:REPO = $env:GITHUB_REPOSITORY
+          msys2 -c installer/wizard/build.sh
+          if ($LASTEXITCODE -ne 0) { throw "Installer not built" }
+          $setup = (Get-Item build\installer\UltraStar-2027-Setup-*.exe).FullName
+          $r = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=$env:RUNNER_TEMP\app /songs=$env:RUNNER_TEMP\songs /extras=none /desktop=0" -Wait -PassThru
+          if ($r.ExitCode -ne 0) { throw "The setup ended with $($r.ExitCode)" }
 
-      - name: Build the installer
-        run: |
-          export ISCC="$(cygpath -u "$RUNNER_TEMP")/inno/ISCC.exe" STRIP=/ucrt64/bin/strip.exe REPO="$GITHUB_REPOSITORY"
-          installer/wizard/build.sh
-
-      - name: Install it and start the game once
+      - name: Start the game once
         shell: pwsh
         run: |
           $app = "$env:RUNNER_TEMP\app"
-          $setup = (Get-Item build\installer\UltraStar-2027-Setup-*.exe).FullName
-          $r = Start-Process $setup "/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /DIR=$app /songs=$env:RUNNER_TEMP\songs /extras=none /desktop=0" -Wait -PassThru
-          if ($r.ExitCode -ne 0) { throw "The setup ended with $($r.ExitCode)" }
-          # the runner has no graphics card; show what is added, it must not hide a missing DLL
-          (Get-ChildItem "$env:RUNNER_TEMP\mesa\x64\*.dll").Name
-          Copy-Item "$env:RUNNER_TEMP\mesa\x64\*.dll" $app
-          # only Windows and the shell on the PATH, so that a DLL missing in the setup is noticed
+          # without an installer, a copy of the built game
+          if (-not (Test-Path $app)) { Copy-Item game $app -Recurse }
+          # the runner has no graphics card, so OpenGL in software
+          curl.exe -fL --retry 5 --retry-all-errors --connect-timeout 30 --max-time 300 -o "$env:RUNNER_TEMP\mesa.7z" "https://github.com/pal1000/mesa-dist-win/releases/download/$env:MESA_VERSION/mesa3d-$env:MESA_VERSION-release-mingw.7z"
+          if ($LASTEXITCODE -ne 0) { throw "Mesa not loaded" }
+          if ((Get-FileHash "$env:RUNNER_TEMP\mesa.7z").Hash -ne $env:MESA_SHA256) { throw "Wrong checksum: Mesa" }
+          7z e "$env:RUNNER_TEMP\mesa.7z" "-o$app" x64\opengl32.dll x64\libgallium_wgl.dll x64\dxil.dll -y | Out-Null
+          if ($LASTEXITCODE -ne 0) { throw "Mesa not unpacked" }
+          # only Windows and the shell on the PATH, so that a missing DLL is noticed
           $env:PATH = "C:\Program Files\Git\usr\bin;C:\Windows\System32;C:\Windows"
           $env:GAME = $app.Replace("\", "/")
           & "C:\Program Files\Git\usr\bin\sh.exe" test/smoke.sh
           if ($LASTEXITCODE -ne 0) { exit 1 }
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: inputs.installer
         with:
           name: UltraStar-2027-Setup-${{ github.sha }}
           path: build/installer/UltraStar-2027-Setup-*.exe

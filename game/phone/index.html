@@ -152,7 +152,7 @@ const T = {
       many:'Du hast schon 5 Wünsche offen.', slow:'Kurz warten, dann nochmal.', full:'Die Wunschliste ist voll.', gone:'Das Lied gibt es nicht mehr.',
       busy:'Das Spiel ist gerade beschäftigt.', denied:'Das darf nur der Gastgeber.', bad:'Das hat nicht geklappt.', wait:'Das Spiel antwortet gerade nicht.'},
     added:'Ist in der Liste.', noKey:'Scanne den Code auf dem Fernseher, dann geht es los.',
-    expired:'Dieser Code gilt nicht mehr. Scanne den neuen Code auf dem Fernseher.', offline:'Keine Verbindung zum Spiel. Läuft es noch?', retry:'Nochmal versuchen',
+    expired:'Dieser Code gilt nicht mehr. Scanne den neuen Code auf dem Fernseher.', offline:'Keine Verbindung zum Spiel. Läuft es noch?', connecting:'Verbinde …', retry:'Nochmal versuchen',
     host:'Gastgeber', party:'Gerade läuft eine Party, die Liste wartet so lange.', partyWish:'Gewünscht! Gerade läuft eine Party, dein Lied kommt danach dran.',
     partyNote:'In der Party steuerst du mit den Pfeilen und OK. Ein Partylied beenden geht nur am Spiel.'},
   en: {songs:'Songs', wishes:'Wishes', list:'Queue', control:'Control', also:'Me too', mine:'Joined', times:'wished %s×',
@@ -166,7 +166,7 @@ const T = {
       many:'You have 5 open wishes already.', slow:'Wait a moment, then try again.', full:'The wish list is full.', gone:'That song is gone.',
       busy:'The game is busy right now.', denied:'Only the host may do that.', bad:'That did not work.', wait:'The game does not answer right now.'},
     added:'In the queue.', noKey:'Scan the code on the TV to start.',
-    expired:'This code is no longer valid. Scan the new code on the TV.', offline:'No connection to the game. Is it still running?', retry:'Try again',
+    expired:'This code is no longer valid. Scan the new code on the TV.', offline:'No connection to the game. Is it still running?', connecting:'Connecting …', retry:'Try again',
     host:'Host', party:'A party is running, the queue waits until it ends.', partyWish:'Wished! A party is running, your song comes after it.',
     partyNote:'During the party you steer with the arrows and OK. Ending a party song only works at the game.'}
 };
@@ -190,7 +190,7 @@ if (!/^[0-9a-f]{16,32}$/.test(device || '')) {
   device = Array.from(b, x => x.toString(16).padStart(2, '0')).join(''); set('usdx-device', device);
 }
 
-let songSig = '', listSig = '', songs = [], byId = new Map(), version = -1, state = null, host = null, shown = 60, lastQuery = null, fails = 0, stopArmed = 0, timer = 0;
+let songSig = '', listSig = '', songs = [], byId = new Map(), version = -1, state = null, host = null, shown = 60, lastQuery = null, fails = 0, stopArmed = 0, timer = 0, hiddenAt = 0, waking = false;
 // songs this phone wished for, so the buttons can say so
 const mine = new Set((get('usdx-mine') || '').split(',').filter(Boolean).map(Number));
 function remember(id) { mine.add(id); set('usdx-mine', Array.from(mine).slice(-80).join(',')); }
@@ -213,14 +213,20 @@ function toast(msg) {
   const t = $('toast'); t.textContent = msg; t.classList.add('on');
   clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 2600);
 }
-function gate(msg) {
+function gate(msg, quiet) {
   $('gate').classList.toggle('hidden', !msg); $('gateText').textContent = msg || '';
+  $('retry').classList.toggle('hidden', !!quiet);
   for (const id of ['tabs', 'main']) $(id).classList.toggle('hidden', !!msg);
 }
 
 async function api(path, body) {
-  const r = await fetch('api/' + path, body ? {method: 'POST', headers: {'X-Key': key, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store'}
-                                             : {headers: {'X-Key': key}, cache: 'no-store'});
+  // a request that hangs counts as a failure after 8 s (4 s right after coming back), so the page cannot look connected for minutes
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), waking ? 4000 : 8000);
+  let r;
+  try {
+    r = await fetch('api/' + path, body ? {method: 'POST', headers: {'X-Key': key, 'Content-Type': 'application/json'}, body: JSON.stringify(body), cache: 'no-store', signal: stop.signal}
+                                        : {headers: {'X-Key': key}, cache: 'no-store', signal: stop.signal});
+  } finally { clearTimeout(t); }
   if (r.status === 403) { const e = new Error('key'); e.key = true; throw e; }
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
@@ -424,7 +430,7 @@ async function poll() {
   if (!key) { gate(L.noKey); return; }
   try {
     const d = await api('state');
-    fails = 0; gate('');
+    fails = 0; waking = false; gate('');
     if (d.role !== 'host' && pickDone) pickClose();
     role = d.role; state = d.state; host = d.host || null; if (/^[0-9a-f]{32}$/.test(d.ck || '')) coverKey = d.ck;
     if (state.lang && T[state.lang === 'German' ? 'de' : 'en'] !== L) { L = T[state.lang === 'German' ? 'de' : 'en']; document.documentElement.lang = state.lang === 'German' ? 'de' : 'en'; text(); }
@@ -443,9 +449,10 @@ async function poll() {
     if (/^#[0-9a-f]{6}$/i.test(state.focus || '')) document.documentElement.style.setProperty('--focus', state.focus);
   } catch (e) {
     if (e.key) { gate(L.expired); return; }
-    if (++fails >= 4) gate(L.offline);
+    // back after a while: one quick second try (a phone needs a moment for its network), then say so
+    if (++fails >= (waking ? 2 : 4)) { waking = false; gate(L.offline); }
   }
-  if (!document.hidden) timer = setTimeout(poll, 1500);
+  if (!document.hidden) timer = setTimeout(poll, waking ? 1000 : 1500);
 }
 
 for (const b of document.querySelectorAll('nav button')) b.onclick = () => {
@@ -465,7 +472,16 @@ $('cStop').onclick = async () => {
   stopArmed = 0; await act({cmd: 'stop'}); poll();
 };
 for (const b of document.querySelectorAll('.pad button')) b.onclick = () => act({cmd: 'key', key: b.dataset.k});
-document.addEventListener('visibilitychange', () => { if (!document.hidden) poll(); });
+// away for more than 30 s: what is shown may be old, so it waits for the game first
+function back(long) {
+  if (long && key) { waking = true; fails = 0; gate(L.connecting, true); }
+  poll();
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) { hiddenAt = Date.now(); clearTimeout(timer); return; }
+  back(hiddenAt > 0 && Date.now() - hiddenAt > 30000); hiddenAt = 0;
+});
+window.addEventListener('pageshow', e => { if (e.persisted) back(true); });
 text(); poll();
 </script>
 </body>

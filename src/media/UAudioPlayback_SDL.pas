@@ -25,7 +25,7 @@
  * UltraStar 2027: reopening a lost output device (CheckOutputDevice) is taken over
  * from UltraStar Deluxe pull request #1533 by basisbit, commit c3a953b8, GPL-2.0-or-later.
  * Not blocking while Windows has no output at all is taken over from UltraStar
- * Community Edition, commit 48ca253e by Daniel Gruss, GPL-2.0-or-later.
+ * Community Edition, commit 48ca253e by dgruss (github.com/dgruss), GPL-2.0-or-later.
  *}
 
 unit UAudioPlayback_SDL;

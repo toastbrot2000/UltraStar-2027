@@ -1,8 +1,8 @@
 // Changed in December 2026 for an unofficial fork of UltraStar Deluxe, see docs/CHANGES.md
 // The background decoding (decode thread, frame ring buffer) comes from
 // UltraStar Community Edition (https://github.com/UltraStar-CE/USCE,
-// GPL-2.0-or-later): commit f812e536 by Manuel Atance, commits 6f900edd,
-// a87fea6b and d8f1526d by Daniel Gruss. Prepare and the test hook
+// GPL-2.0-or-later): commit f812e536 by 3Ryuusei3 (github.com/3Ryuusei3), commits 6f900edd,
+// a87fea6b and d8f1526d by dgruss (github.com/dgruss). Prepare and the test hook
 // USDX_TEST_SLOW_VIDEO were adapted for this fork.
 {* UltraStar Deluxe - Karaoke Game
  *

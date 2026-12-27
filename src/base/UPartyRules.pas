@@ -47,6 +47,7 @@ type
     rkPotato,   // everybody, one microphone goes around
     rkMystery,  // a duel, the songs are hidden until it begins
     rkBare,     // a duel without the voice of the record, only songs that have a track without it
+    rkClosest,  // whoever ends nearest to a number wins: stop singing in time
     rkFinal,    // those who have the most stars, if there are several
     rkQuiz      // guess the song: everybody in two sides, nobody sings, once per party (UPartyQuiz)
   );
@@ -332,7 +333,7 @@ end;
 
 function Competitive(Kind: TRoundKind): boolean;
 begin
-  Result := Kind in [rkDuel, rkBlind, rkGaps, rkSwap, rkRace, rkBoss, rkPotato, rkMystery, rkBare, rkFinal];
+  Result := Kind in [rkDuel, rkBlind, rkGaps, rkSwap, rkRace, rkBoss, rkPotato, rkMystery, rkBare, rkClosest, rkFinal];
 end;
 
 function RoundsFor(People, Goal: integer): integer;
@@ -725,7 +726,7 @@ var
   begin
     case Kind of
       rkSwap:           Result := (Mics >= 2) and Four;
-      rkRace:           Result := Mics >= 2;
+      rkRace, rkClosest: Result := Mics >= 2;
       // with a round for everybody at the end, it is that one
       rkBoss, rkPotato: Result := All and not (AllAtOnce and not Closed);
       rkBare:           Result := BareLeft >= MIN_SONGS;
@@ -785,7 +786,7 @@ begin
         Exit;
       end;
     N := Length(fBag);
-    for T := rkDuel to rkBare do
+    for T := rkDuel to rkClosest do
       if not InBag(T) and Sometimes(T) then
       begin
         SetLength(fBag, Length(fBag) + 1);
@@ -898,7 +899,7 @@ begin
     Result.Kind := NextKind(Waiting >= 4);
   if (TurnsLeft > 0) and (Forced >= 0) and (Forced <> Ord(rkQuiz)) and ((Forced <> Ord(rkSwap)) or (Waiting >= 4)) then
     Result.Kind := TRoundKind(Forced);
-  Result.Turbo := (Played > 0) and (TurnsLeft > 0) and Competitive(Result.Kind) and not (Result.Kind in [rkRace, rkPotato]) and (fTwist <> twTurbo) and (ForcedTwist < 0) and (Random(100) < 35);
+  Result.Turbo := (Played > 0) and (TurnsLeft > 0) and Competitive(Result.Kind) and not (Result.Kind in [rkRace, rkPotato, rkClosest]) and (fTwist <> twTurbo) and (ForcedTwist < 0) and (Random(100) < 35);
 
   if Result.Kind in [rkBoss, rkPotato] then
   begin
@@ -941,6 +942,14 @@ begin
     Sum := Min(Result.Who[0].Expected, Result.Who[1].Expected);
     // somewhere in the chorus
     Result.Target := EnsureRange(Round(Sum * 0.7 / 500) * 500, 1500, 6000);
+  end
+  else if Result.Kind = rkClosest then
+  begin
+    Sum := Min(Result.Who[0].Expected, Result.Who[1].Expected);
+    // well before the end, so that both have to stop in time; not a round number, that is too easy to guess
+    Result.Target := EnsureRange(Round(Sum * (0.4 + Random(20) / 100) / 10) * 10, 1500, 5000);
+    if Result.Target mod 500 = 0 then
+      Inc(Result.Target, 130);
   end;
 end;
 
@@ -1154,6 +1163,7 @@ end;
 function TPartyRules.Judge(const R: TRound; const Points: array of integer): TRoundResult;
 var
   I, N, Best, Second: integer;
+  Near: array[0..7] of integer;
 begin
   Result := Default(TRoundResult);
   Result.Winner := -1;
@@ -1164,17 +1174,23 @@ begin
   if R.Kind = rkTogether then
     Result.Made := Points[0] + Points[1] >= R.Target;
 
-  Best := -1;
-  Second := -1;
+  // nearer is better: the distance counts, not the points
   for I := 0 to N - 1 do
-    if Points[I] > Best then
+    if R.Kind = rkClosest then
+      Near[I] := -Abs(Points[I] - R.Target)
+    else
+      Near[I] := Points[I];
+  Best := -MaxInt;
+  Second := -MaxInt;
+  for I := 0 to N - 1 do
+    if Near[I] > Best then
     begin
       Second := Best;
-      Best := Points[I];
+      Best := Near[I];
       Result.Winner := I;
     end
     else
-      Second := Max(Second, Points[I]);
+      Second := Max(Second, Near[I]);
   if (R.Kind = rkTogether) or (Best = Second) then
     Result.Winner := -1;
   // a little more is luck, unless it is for the title or everybody has seen who was first
@@ -1190,7 +1206,7 @@ begin
       Inc(Result.Stars[I], Ord(Result.Made))
     else if Result.Winner >= 0 then
       Inc(Result.Stars[I], Ord(Result.Winner = I))
-    else if (Points[I] > 0) and (Best - Points[I] < IfThen(IsRelay(R), 1, DRAW_POINTS)) then
+    else if (Points[I] > 0) and (Best - Near[I] < IfThen(IsRelay(R), 1, DRAW_POINTS)) then
       Inc(Result.Stars[I]);
     if R.Twice then
       Result.Stars[I] := 2 * Result.Stars[I];
@@ -1335,7 +1351,7 @@ begin
       Inc(R.Who[I].Stars, Sign * Res.Stars[SideOf(R, I)]);
     end;
     // a whole song alone at a microphone
-    if (R.Size = 2) and not (R.Kind in [rkRace, rkQuiz]) then
+    if (R.Size = 2) and not (R.Kind in [rkRace, rkClosest, rkQuiz]) then
     begin
       Inc(R.Who[I].Points, Sign * Res.Points[I]);
       Inc(R.Who[I].Count, Sign);

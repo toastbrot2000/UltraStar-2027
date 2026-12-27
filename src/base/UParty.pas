@@ -199,7 +199,7 @@ const
   DICE_THROWS = 2;
   FADE_IN = 5;
   FADE_OUT = 2;
-  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'FINAL', 'QUIZ');
+  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'CLOSEST', 'FINAL', 'QUIZ');
   BLACKOUT_LINES = 3;
   SHARE_FADE = 1.2;  // seconds from full voice to none
   BACKUP_EARN = 0.12; // a good line: about eight of them and the record is silent
@@ -236,7 +236,7 @@ end;
 function KindRule(const R: TRound; OneMic: boolean): UTF8String;
 begin
   Result := Language.Translate('UI_PT_RULE_' + KIND_KEYS[R.Kind]);
-  if R.Kind in [rkTogether, rkRace] then
+  if R.Kind in [rkTogether, rkRace, rkClosest] then
     Result := Format(Result, [Thousands(R.Target)])
   else if R.Kind = rkBoss then
     Result := Format(Result, [R.Who[0].Name])
@@ -692,7 +692,7 @@ begin
   if Result or (PartyMics = 0) then
     Exit;
   Rules.Mics := 1;
-  if Round.Kind in [rkRace, rkSwap] then
+  if Round.Kind in [rkRace, rkSwap, rkClosest] then
     Redraw
   else
     Stage := stCard;

@@ -966,7 +966,7 @@ begin
     end;
     Exit;
   end;
-  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace]) then
+  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace, rkClosest]) then
   begin
     TextMid('VS', MidX, MidY, 150, wtBlack, White, EaseOut(Phase(420, 260)), alCenter, 1);
     Exit;
@@ -999,6 +999,16 @@ begin
             A := A + (W - 68) * WORDS[(I + Row) mod 4] + 10;
           end;
         end;
+    rkClosest:
+      begin
+        // both bars grow; one stops at the line, the other goes past it
+        Box(X + 30 + (W - 92) * 0.72 - 4, Y + 34, 8, H - 68, 4, RGB(GOLD));
+        for I := 0 to 1 do
+        begin
+          A := Min(IfThen(I = 0, 0.72, 0.9), T * 1.3) * (W - 92);
+          Box(X + 30, Y + 78 + 64 * I, Max(34, A), 34, 17, Party.Colors[I]);
+        end;
+      end;
     rkRace:
       begin
         Box(X + W - 62, Y + 34, 8, H - 68, 4, RGB(GOLD));
@@ -1601,6 +1611,7 @@ var
     Ink: TRGB;
     K: integer;
     Size, A, TextX: single;
+    S: UTF8String;
 
     procedure Face(G: TGuest; X: single);
     begin
@@ -1646,6 +1657,18 @@ var
     while (Size > 80) and (TextW(Thousands(J.Points[N]), Size, wtBlack) > W) do
       Size := Size - 6;
     TextMid(Thousands(Round(J.Points[N] * Grown)), X - Size * 0.03, 556, Size, wtBlack, Ink);
+
+    // how far from the number, once the points have counted up
+    if R.Kind = rkClosest then
+    begin
+      if J.Points[N] > R.Target then
+        S := Format(Tr('UI_PT_OVER'), [Thousands(J.Points[N] - R.Target), Thousands(R.Target)])
+      else if J.Points[N] < R.Target then
+        S := Format(Tr('UI_PT_UNDER'), [Thousands(R.Target - J.Points[N]), Thousands(R.Target)])
+      else
+        S := Format(Tr('UI_PT_EXACTLY'), [Thousands(R.Target)]);
+      TextMid(FitText(S, W, 36, wtBold), X, 812, 36, wtBold, Ink, EaseOut(Phase(COUNT_TIME + 300, 300)));
+    end;
 
     if R.Kind = rkFinal then
       Exit;

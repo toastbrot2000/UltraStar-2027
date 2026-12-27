@@ -65,6 +65,7 @@ Who is here? Choose the faces, the length and the songs (all of them or one play
 | Missing lines | Every second line of the lyrics is missing |
 | Team up | Both together have to reach a number of points: a little more than the two usually get (their last songs and this evening), 12,500 to 18,500, never with double points |
 | Race | Who is first at a number of points. Ends in the chorus |
+| Closest wins | Whoever ends nearest to a number of points wins, so both have to stop singing in time. The number stands at the top while singing. Never with double points |
 | Pass the mic | Four people, two microphones, the screen says when to hand over |
 | Mystery box | A duel, but the three songs are only numbers until the song begins |
 | On your own | A duel without the voice of the record, only songs that have a track without it |

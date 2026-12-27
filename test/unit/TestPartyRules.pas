@@ -74,6 +74,7 @@ type
       procedure DoublePointsOnlyAgainstEachOther;
       procedure TheVoiceStaysAwayAfterReopening;
       procedure EverybodyChoosesInTurn;
+      procedure NearestToTheNumberWins;
   end;
 
 implementation
@@ -278,9 +279,12 @@ begin
     R.Book(X, R.Judge(X, 5000, 4000));
     Seen := [];
     // everybody at once only comes at the end, and nobody has songs without the voice here
-    while Seen <> [rkBlind..rkMystery] - [rkBoss, rkPotato, First] do
+    while not (([rkBlind..rkMystery, rkClosest] - [rkBoss, rkPotato, First]) <= Seen) do
     begin
       X := R.Draw;
+      // a swap needs four with the same number of turns: while they are missing the others go on
+      if (X.Kind in Seen) and not (rkSwap in Seen) and (([rkBlind..rkMystery, rkClosest] - [rkBoss, rkPotato, First]) <= Seen + [rkSwap]) then
+        Break;
       AssertFalse('comes twice before the others', X.Kind in Seen);
       // the only other way out when four people do not have the same number of turns
       if X.Kind <> rkDuel then
@@ -1389,6 +1393,39 @@ begin
   WriteLn(Format('choosing: most minus fewest choices in a party, on average %.2f now, %.2f with the rule before',
     [Spread / Parties, SpreadOld / Parties]));
   AssertTrue('fairer than before', 2 * Spread < SpreadOld);
+end;
+
+procedure TPartyRulesTest.NearestToTheNumberWins;
+var
+  X: TRound;
+  J: TRoundResult;
+  I: integer;
+begin
+  Guests(3);
+  R.Goal := 2;
+  R.Forced := Ord(rkClosest);
+  for I := 1 to 50 do
+  begin
+    X := R.Draw;
+    AssertTrue(X.Kind = rkClosest);
+    AssertTrue('a number to stop at', (X.Target >= 1500) and (X.Target <= 5000));
+    AssertTrue('not a round one', X.Target mod 500 <> 0);
+    AssertFalse('no double points against a number', X.Turbo);
+  end;
+  X.Target := 3070;
+  J := R.Judge(X, 2900, 3400);
+  AssertEquals('below but nearer', 0, J.Winner);
+  J := R.Judge(X, 4000, 3300);
+  AssertEquals('past it, but less so', 1, J.Winner);
+  AssertEquals(2, J.Stars[1]);
+  AssertEquals(1, J.Stars[0]);
+  J := R.Judge(X, 3020, 3110);
+  AssertEquals('nearly the same is a draw', -1, J.Winner);
+  AssertEquals(2, J.Stars[0]);
+  AssertEquals(2, J.Stars[1]);
+  // the low points of this round do not lower what somebody usually gets
+  R.Book(X, R.Judge(X, 3000, 2000));
+  AssertEquals(-1, X.Who[0].Average);
 end;
 
 initialization

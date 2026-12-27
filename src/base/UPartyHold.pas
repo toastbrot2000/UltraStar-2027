@@ -28,11 +28,13 @@ const
   HOLD_TOP = 0.6;     // the highest the line goes: lines rated "good" on average
   HOLD_START = 0.6;   // the form everybody begins with
   HOLD_FOLLOW = 0.25; // how much one line moves the form
+  SAME_LINE = 0.3;    // seconds: ratings this close are of one line
 
 type
   THoldLine = record
     Form: array[0..1] of single;
     Out: array[0..1] of boolean;
+    OutAt: array[0..1] of real; // the moment of the line that put them out
     procedure Start;
     // the height of the line at a moment of the part, 0..HOLD_TOP
     function LineAt(Now, First, Last: real): single;
@@ -52,6 +54,8 @@ begin
   Form[1] := HOLD_START;
   Out[0] := false;
   Out[1] := false;
+  OutAt[0] := -1;
+  OutAt[1] := -1;
 end;
 
 function THoldLine.LineAt(Now, First, Last: real): single;
@@ -70,7 +74,15 @@ begin
   if Form[P] < LineAt(Now, First, Last) then
   begin
     Out[P] := true;
+    OutAt[P] := Now;
     Result := true;
+    // both fall with the same line: nobody held it longer, both go on
+    if Out[1 - P] and (Abs(OutAt[1 - P] - Now) < SAME_LINE) then
+    begin
+      Out[0] := false;
+      Out[1] := false;
+      Result := false;
+    end;
   end;
 end;
 

@@ -949,7 +949,7 @@ const
   TONES: array[0..4] of single = (0.62, 0.3, 0.46, 0.14, 0.4);
   WORDS: array[0..3] of single = (0.2, 0.32, 0.14, 0.22);
 var
-  T, X, Y, H, A: single;
+  T, X, Y, H, A, W2: single;
   I, Row: integer;
 begin
   H := 250;
@@ -966,7 +966,7 @@ begin
     end;
     Exit;
   end;
-  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace, rkClosest]) then
+  if not (Party.Round.Kind in [rkBlind, rkGaps, rkRace, rkClosest, rkHold]) then
   begin
     TextMid('VS', MidX, MidY, 150, wtBlack, White, EaseOut(Phase(420, 260)), alCenter, 1);
     Exit;
@@ -1008,6 +1008,17 @@ begin
           A := Min(IfThen(I = 0, 0.72, 0.9), T * 1.3) * (W - 92);
           Box(X + 30, Y + 78 + 64 * I, Max(34, A), 34, 17, Party.Colors[I]);
         end;
+      end;
+    rkHold:
+      begin
+        // the line moves right; one bar stays ahead of it, the other one falls behind and fades
+        A := X + 30 + T * 0.7 * (W - 92);
+        for I := 0 to 1 do
+        begin
+          W2 := IfThen(I = 0, 0.82, 0.62 - 0.25 * T) * (W - 92);
+          Box(X + 30, Y + 78 + 64 * I, Max(34, W2), 34, 17, Party.Colors[I], IfThen((I = 1) and (X + 30 + W2 < A), 0.3, 1));
+        end;
+        Box(A - 4, Y + 34, 8, H - 68, 4, RGB(GOLD));
       end;
     rkRace:
       begin
@@ -1667,6 +1678,16 @@ var
         S := Format(Tr('UI_PT_UNDER'), [Thousands(R.Target - J.Points[N]), Thousands(R.Target)])
       else
         S := Format(Tr('UI_PT_EXACTLY'), [Thousands(R.Target)]);
+      TextMid(FitText(S, W, 36, wtBold), X, 812, 36, wtBold, Ink, EaseOut(Phase(COUNT_TIME + 300, 300)));
+    end;
+
+    // whether the line was held, once the points have counted up
+    if R.Kind = rkHold then
+    begin
+      if R.Held[N] then
+        S := Tr('UI_PT_HELD')
+      else
+        S := Tr('UI_PT_FELL');
       TextMid(FitText(S, W, 36, wtBold), X, 812, 36, wtBold, Ink, EaseOut(Phase(COUNT_TIME + 300, 300)));
     end;
 

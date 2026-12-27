@@ -48,6 +48,7 @@ type
     rkMystery,  // a duel, the songs are hidden until it begins
     rkBare,     // a duel without the voice of the record, only songs that have a track without it
     rkClosest,  // whoever ends nearest to a number wins: stop singing in time
+    rkHold,     // a line rises; below it you are out, the last one in wins
     rkFinal,    // those who have the most stars, if there are several
     rkQuiz      // guess the song: everybody in two sides, nobody sings, once per party (UPartyQuiz)
   );
@@ -101,6 +102,7 @@ type
     Turbo: boolean;  // a part of the song has double points
     Extra: boolean;  // nobody's turn, everybody sings
     Twist: TTwist;   // chosen with the song, see TPartyRules.TwistFor
+    Held: array[0..1] of boolean; // hold the line: still in at the end
   end;
 
   TRoundResult = record
@@ -333,7 +335,7 @@ end;
 
 function Competitive(Kind: TRoundKind): boolean;
 begin
-  Result := Kind in [rkDuel, rkBlind, rkGaps, rkSwap, rkRace, rkBoss, rkPotato, rkMystery, rkBare, rkClosest, rkFinal];
+  Result := Kind in [rkDuel, rkBlind, rkGaps, rkSwap, rkRace, rkBoss, rkPotato, rkMystery, rkBare, rkClosest, rkHold, rkFinal];
 end;
 
 function RoundsFor(People, Goal: integer): integer;
@@ -726,7 +728,7 @@ var
   begin
     case Kind of
       rkSwap:           Result := (Mics >= 2) and Four;
-      rkRace, rkClosest: Result := Mics >= 2;
+      rkRace, rkClosest, rkHold: Result := Mics >= 2;
       // with a round for everybody at the end, it is that one
       rkBoss, rkPotato: Result := All and not (AllAtOnce and not Closed);
       rkBare:           Result := BareLeft >= MIN_SONGS;
@@ -786,7 +788,7 @@ begin
         Exit;
       end;
     N := Length(fBag);
-    for T := rkDuel to rkClosest do
+    for T := rkDuel to rkHold do
       if not InBag(T) and Sometimes(T) then
       begin
         SetLength(fBag, Length(fBag) + 1);
@@ -899,7 +901,7 @@ begin
     Result.Kind := NextKind(Waiting >= 4);
   if (TurnsLeft > 0) and (Forced >= 0) and (Forced <> Ord(rkQuiz)) and ((Forced <> Ord(rkSwap)) or (Waiting >= 4)) then
     Result.Kind := TRoundKind(Forced);
-  Result.Turbo := (Played > 0) and (TurnsLeft > 0) and Competitive(Result.Kind) and not (Result.Kind in [rkRace, rkPotato, rkClosest]) and (fTwist <> twTurbo) and (ForcedTwist < 0) and (Random(100) < 35);
+  Result.Turbo := (Played > 0) and (TurnsLeft > 0) and Competitive(Result.Kind) and not (Result.Kind in [rkRace, rkPotato, rkClosest, rkHold]) and (fTwist <> twTurbo) and (ForcedTwist < 0) and (Random(100) < 35);
 
   if Result.Kind in [rkBoss, rkPotato] then
   begin
@@ -1161,6 +1163,8 @@ begin
 end;
 
 function TPartyRules.Judge(const R: TRound; const Points: array of integer): TRoundResult;
+const
+  HELD = 1000000; // more than any points
 var
   I, N, Best, Second: integer;
   Near: array[0..7] of integer;
@@ -1174,12 +1178,17 @@ begin
   if R.Kind = rkTogether then
     Result.Made := Points[0] + Points[1] >= R.Target;
 
-  // nearer is better: the distance counts, not the points
+  // nearer is better: the distance counts, not the points;
+  // hold the line: who is still in comes first, the points only between equals
   for I := 0 to N - 1 do
+  begin
     if R.Kind = rkClosest then
       Near[I] := -Abs(Points[I] - R.Target)
     else
       Near[I] := Points[I];
+    if (R.Kind = rkHold) and (I <= 1) and R.Held[I] then
+      Inc(Near[I], HELD);
+  end;
   Best := -MaxInt;
   Second := -MaxInt;
   for I := 0 to N - 1 do
@@ -1351,7 +1360,7 @@ begin
       Inc(R.Who[I].Stars, Sign * Res.Stars[SideOf(R, I)]);
     end;
     // a whole song alone at a microphone
-    if (R.Size = 2) and not (R.Kind in [rkRace, rkClosest, rkQuiz]) then
+    if (R.Size = 2) and not (R.Kind in [rkRace, rkClosest, rkHold, rkQuiz]) then
     begin
       Inc(R.Who[I].Points, Sign * Res.Points[I]);
       Inc(R.Who[I].Count, Sign);
@@ -1505,7 +1514,7 @@ begin
     Exit(twTurbo);
   if (ForcedTwist >= Ord(twDropOut)) and (ForcedTwist <= Ord(High(TTwist))) and Bare then
     Exit(TTwist(ForcedTwist));
-  if (Played = 0) or not Bare or (R.Kind in [rkFinal, rkBare, rkSwap, rkPotato]) or IsRelay(R) or (Random(100) >= 55) then
+  if (Played = 0) or not Bare or (R.Kind in [rkFinal, rkBare, rkSwap, rkPotato, rkHold]) or IsRelay(R) or (Random(100) >= 55) then
     Exit;
   Can := nil;
   Maybe(twDropOut);

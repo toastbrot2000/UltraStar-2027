@@ -18,6 +18,7 @@ uses
   consoletestrunner,
   TestPartyRules,
   TestPartyQuiz,
+  TestPartyHold,
   TestSongs,
   TestData,
   TestQueue,

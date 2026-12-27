@@ -279,11 +279,11 @@ begin
     R.Book(X, R.Judge(X, 5000, 4000));
     Seen := [];
     // everybody at once only comes at the end, and nobody has songs without the voice here
-    while not (([rkBlind..rkMystery, rkClosest] - [rkBoss, rkPotato, First]) <= Seen) do
+    while not (([rkBlind..rkMystery, rkClosest, rkHold] - [rkBoss, rkPotato, First]) <= Seen) do
     begin
       X := R.Draw;
       // a swap needs four with the same number of turns: while they are missing the others go on
-      if (X.Kind in Seen) and not (rkSwap in Seen) and (([rkBlind..rkMystery, rkClosest] - [rkBoss, rkPotato, First]) <= Seen + [rkSwap]) then
+      if (X.Kind in Seen) and not (rkSwap in Seen) and (([rkBlind..rkMystery, rkClosest, rkHold] - [rkBoss, rkPotato, First]) <= Seen + [rkSwap]) then
         Break;
       AssertFalse('comes twice before the others', X.Kind in Seen);
       // the only other way out when four people do not have the same number of turns

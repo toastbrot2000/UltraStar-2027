@@ -25,6 +25,7 @@ type
       procedure GoodSingingHolds;
       procedure StillInWins;
       procedure BothInThePointsCount;
+      procedure FallingTogetherIsNoEnd;
       procedure NeverDoublePointsOrTwists;
   end;
 
@@ -70,6 +71,25 @@ begin
   // once out, nothing changes it
   AssertFalse(H.Rated(1, 8, 45, 10, 50));
   AssertTrue(H.Out[1]);
+end;
+
+procedure THoldTest.FallingTogetherIsNoEnd;
+var
+  H: THoldLine;
+  I: integer;
+begin
+  // a duel: both sing the same lines, both badly, rated in the same moment
+  H.Start;
+  for I := 1 to 6 do
+  begin
+    H.Rated(0, 3, 10 + I * 6, 10, 50);
+    H.Rated(1, 3, 10 + I * 6, 10, 50);
+  end;
+  AssertEquals('nobody held it longer: both still in', 2, H.InCount);
+  // a line of only one of them still puts that one out alone
+  H.Rated(1, 2, 47, 10, 50);
+  AssertTrue(H.Out[1]);
+  AssertFalse(H.Out[0]);
 end;
 
 procedure THoldTest.GoodSingingHolds;

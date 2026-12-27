@@ -36,6 +36,7 @@ type
       procedure SongOfTheNightOnlyForTheBest;
       procedure OfTwoEqualFewerStarsFirst;
       procedure TakingARoundBackTakesItsTitle;
+      procedure OnlySungSongsForTheSongOfTheNight;
   end;
 
 implementation
@@ -165,6 +166,32 @@ begin
   AssertFalse('the run was also A''s, one title each', Find(List, tkStreak, T));
   AssertEquals(-1, TitleOf(List, B));
   AssertEquals(1, Length(List));
+end;
+
+procedure TPartyTitlesTest.OnlySungSongsForTheSongOfTheNight;
+var
+  List: TTitles;
+  T: TTitle;
+  Rd: TRound;
+  K: TRoundKind;
+begin
+  // points of rounds that are not a whole song for the best (stop in time, falling out,
+  // guessing) never make the song of the night, as they do not count for the average
+  Duel(A, B, 8100, 7000);
+  for K in [rkClosest, rkHold, rkQuiz] do
+  begin
+    Rd := Default(TRound);
+    Rd.Kind := K;
+    Rd.Size := 2;
+    Rd.Helper := -1;
+    Rd.Who[0] := B;
+    Rd.Who[1] := C;
+    R.Book(Rd, R.Judge(Rd, 9900, 1000));
+  end;
+  List := PartyTitles(R);
+  AssertTrue(Find(List, tkBestSong, T));
+  AssertTrue(T.Who = A);
+  AssertEquals(8100, T.Value);
 end;
 
 procedure TPartyTitlesTest.OfTwoEqualFewerStarsFirst;

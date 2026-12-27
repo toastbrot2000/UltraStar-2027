@@ -93,7 +93,7 @@ begin
       for I := 0 to High(Rules.History) do
         with Rules.History[I] do
           // the same as what counts for the average: a whole song alone at a microphone
-          if (Round.Size = 2) and not (Round.Kind in [rkRace, rkFinal]) then
+          if (Round.Size = 2) and not (Round.Kind in [rkRace, rkClosest, rkHold, rkFinal, rkQuiz]) then
             for K := 0 to 1 do
               if Round.Who[K] = G then
                 Result := Max(Result, Res.Points[K]);

@@ -40,6 +40,23 @@ with one Durable Object. The free plan is enough for a party.
 - Phones open `/r/<room>/`. Everything below it is passed to the game, which
   checks the keys exactly as in the home network. The QR code carries the room
   and the guests' key, both new every evening; the token never leaves the game.
+- Short codes: with every round the game sends the guests' key (`"guest"`), and
+  the relay answers with a code of five signs (`"code"`), which the TV shows next
+  to the guests' QR code. A guest without a camera opens the relay's address and
+  types it, on the start page or right behind the address (`/K7PMX`), and lands
+  on the guests' page. Only guests, never the host. The signs are
+  `CDFHJKMNPRTVWX23456789`: no vowels, so no words, and of the signs that look
+  alike only one. A code ends with its room, when the game makes new keys (C on
+  the TV) and after 12 hours at the latest. Guessing is limited per 15 minutes:
+  6 wrong codes per phone, 20 per network (IPv4 /24, IPv6 /48), 60 for everybody;
+  after that only networks without a wrong try still get one, so a few guessers
+  cannot lock out guests who type their code right; after 300 nobody, until the
+  quarter of an hour is over (the QR code still works). Wrong, ended and blocked
+  codes get the same answer. With one code open for 12 hours, a guesser from a few
+  networks finds it in about 1 of 1800 evenings; one with hundreds of networks,
+  always at the ceiling, in about 1 of 180.
+  A hit gives what the QR code gives: wishing songs for that evening.
+  A relay from before the codes simply sends none, and the TV shows only the QR code.
 
 Limits: bodies up to 2 KB, 200 waiting questions per room, a phone waits at
 most 10 seconds. The game itself limits each phone by its address, as the
@@ -52,4 +69,5 @@ relay saw it.
 Node 20 or newer, nothing to install. The tests run the Worker and its room in
 plain Node, without Cloudflare and without network: the game's password, the
 order of the questions (state and commands before pictures), the limits per
-phone and for all pictures, sizes, closing a room and a game that asks again.
+phone and for all pictures, sizes, closing a room and a game that asks again,
+and the short codes: where they lead, when they end, the limits for guessing.

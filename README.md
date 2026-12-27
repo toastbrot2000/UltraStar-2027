@@ -22,6 +22,8 @@ The installer needs no administrator rights. It is not signed, so Windows shows 
 - **Sync:** measures the delay of sound and microphones and remembers it.
 - **Your old files keep working:** songs, playlists, `config.ini` and scores. Keep a copy of your scores, the game adds tables to that file.
 
+<p><img src="docs/screenshots/singers.jpg" alt="Choosing who sings: animal profile pictures in a row, two of them on microphones, with their voice levels below" width="49%"> <img src="docs/screenshots/song-selection.jpg" alt="Song selection: a grid of colorful covers under the title of the chosen song, the background tinted in its colors" width="49%"></p>
+
 ![A party round: two people have to reach a score together](docs/screenshots/party-round.jpg)
 
 All changes: [CHANGES.md](docs/CHANGES.md).

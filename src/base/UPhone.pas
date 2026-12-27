@@ -54,6 +54,7 @@ type
       fStopping: boolean;
       fLimits: TPhoneLimits;
       fRelayRoom: string;           // inside the lock, '' = not connected
+      fRelayCode: string;           // inside the lock: the short code for the guests, '' = none
       fUseRelay: boolean;           // the TV shows the relay's address
       fLock: TCriticalSection;
       // shared with the server, only inside the lock
@@ -86,6 +87,8 @@ type
       function Accept(ID: integer; First: boolean; const Who: string): string;
       procedure PressKey(const Name: string);
       procedure SetRelayRoom(const Room: string); // from the relay's thread
+      procedure SetRelayCode(const Code: string); // from the relay's thread
+      function GuestKey: string;                  // from the relay's thread
       function RelayRoom: string;
       function OverInternetLocked: boolean;
       function RelayBase: string;
@@ -103,6 +106,8 @@ type
       function AddressCount: integer;
       procedure NextAddress;
       function GuestUrl: string;
+      function GuestCode: string; // the short code guests may type instead, '' = none
+      function CodeWhere: string; // where they type it: the relay's address without https://
       function HostUrl: string;
       procedure Renew;          // new keys, everybody has to scan again
       procedure Keys(out Guest, Host, Cover: string); // what the codes carry, for the tests
@@ -476,6 +481,8 @@ begin
     fGuestKey := RandomHex(KEY_BYTES);
     fCoverKey := RandomHex(KEY_BYTES);
     fHostKey := RandomHex(KEY_BYTES);
+    // the code led to the old key; the relay sends a new one
+    fRelayCode := '';
     fDevices.Clear;
     fHostSeen := 0;
     // only the automatic tests need to know them
@@ -519,7 +526,7 @@ begin
   fUseRelay := false;
   if (Ini.PhoneRelay <> '') and (Ini.PhoneRelayToken <> '') then
   begin
-    fRelay := TPhoneRelay.Create(Answer, SetRelayRoom, Ini.PhoneRelay, Ini.PhoneRelayToken);
+    fRelay := TPhoneRelay.Create(Answer, SetRelayRoom, GuestKey, SetRelayCode, Ini.PhoneRelay, Ini.PhoneRelayToken);
     fRelay.Start;
     fUseRelay := true;
   end;
@@ -547,6 +554,7 @@ begin
     fHostKey := '';
     fCoverKey := '';
     fRelayRoom := '';
+    fRelayCode := '';
     fCommands.Clear;
     fTaken := fDone;
     fResults.Clear;
@@ -664,6 +672,45 @@ begin
   finally
     fLock.Release;
   end;
+end;
+
+procedure TPhone.SetRelayCode(const Code: string);
+begin
+  fLock.Acquire;
+  try
+    fRelayCode := Code;
+  finally
+    fLock.Release;
+  end;
+end;
+
+function TPhone.GuestKey: string;
+begin
+  fLock.Acquire;
+  try
+    Result := fGuestKey;
+  finally
+    fLock.Release;
+  end;
+end;
+
+function TPhone.GuestCode: string;
+begin
+  fLock.Acquire;
+  try
+    Result := '';
+    if OverInternetLocked then
+      Result := fRelayCode;
+  finally
+    fLock.Release;
+  end;
+end;
+
+function TPhone.CodeWhere: string;
+begin
+  Result := RelayBase;
+  if Pos('://', Result) > 0 then
+    Delete(Result, 1, Pos('://', Result) + 2);
 end;
 
 function TPhone.RelayRoom: string;

@@ -51,6 +51,7 @@ type
       procedure Hovered(ID: integer); override;
       procedure Wheel(Dir: integer); override;
       procedure Answered(Tag: integer); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -66,6 +67,7 @@ function RandomVideoSong: TSong; // nil if none was found
 implementation
 
 uses
+  UAccessibility,
   UPopup,
   UVideo,
   SysUtils,
@@ -281,6 +283,13 @@ procedure TScreenMain.Wheel(Dir: integer);
 begin
   if ((Dir < 0) and (fSel > 0)) or ((Dir > 0) and (fSel < High(Entries))) then
     GoBy(Sign(Dir));
+end;
+
+procedure TScreenMain.Say(var S: TSpoken);
+begin
+  S.Place := Tr('UI_MAIN_MENU');
+  S.Focus := AccNth(Tr(Entries[fSel]), fSel + 1, Length(Entries));
+  S.More := Update.Line;
 end;
 
 procedure TScreenMain.Paint;

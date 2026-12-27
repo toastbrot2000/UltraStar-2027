@@ -36,6 +36,7 @@ interface
 
 uses
   UCommon,
+  UMenu,
   UPath,
   UProfiles,
   USong,
@@ -78,6 +79,7 @@ type
       procedure Clicked(ID: integer); override;
       procedure Hovered(ID: integer); override;
       procedure Answered(Tag: integer); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -95,6 +97,7 @@ uses
   Windows,
   CommDlg,
   {$ENDIF}
+  UAccessibility,
   sdl2,
   SDL2_image,
   Math,
@@ -768,6 +771,60 @@ begin
   end;
 
   DrawAvatars(500, 508, W + (W / AVATAR_COLS - AV) * 0.5);
+end;
+
+procedure TScreenProfileEdit.Say(var S: TSpoken);
+var
+  I: integer;
+  Owner: TProfile;
+  Chosen: boolean;
+begin
+  if fP = nil then
+    Exit;
+  S.Note := fMessage;
+  if fMerge >= 0 then
+  begin
+    S.Focus := AccNth(fOthers[fMerge].Name, fMerge + 1, Length(fOthers));
+    Exit;
+  end;
+  Chosen := false;
+  case fRow of
+    ROW_NAME:
+      begin
+        S.Focus := fP.Name;
+        if fP.Name = '' then
+          S.Focus := Tr('UI_TYPE_NAME');
+        if Exists then
+          S.Note := Tr('UI_NAME_TAKEN');
+      end;
+    ROW_COLOR:
+      if fCol <= High(ProfileColors) then
+      begin
+        S.Focus := Format(Tr('ACC_COLOR'), [fCol + 1, Length(ProfileColors)]);
+        Chosen := fP.Color = ProfileColors[fCol];
+      end
+      else
+      begin
+        S.Focus := Tr('UI_LEVEL') + ': ' + Tr(LevelNames[fCol - Length(ProfileColors)]);
+        Chosen := fP.Level = fCol - Length(ProfileColors);
+      end;
+    ROW_PICTURE:
+      case fCol of
+        bpLetter: S.Focus := Tr('UI_LETTER');
+        bpFile: S.Focus := Tr('UI_CHOOSE_FILE');
+        bpMerge: S.Focus := Tr('UI_MERGE');
+        bpHide: S.Focus := Tr('UI_HIDE');
+      end;
+  else
+    I := (fRow - ROW_AVATARS) * AVATAR_COLS + fCol;
+    S.Focus := Format(Tr('ACC_PICTURE'), [I + 1, Length(AvatarNames)]);
+    Owner := OtherOwner(I);
+    if Assigned(Owner) then
+      AccAppend(S.Focus, Format(Tr('UI_TAKEN_BY'), [Owner.Name]));
+    Chosen := fP.Avatar = I;
+  end;
+  if Chosen then
+    AccAppend(S.Focus, Tr('UI_CHOSEN'), ', ');
 end;
 
 procedure TScreenProfileEdit.Paint;

@@ -31,6 +31,7 @@ interface
 {$I switches.inc}
 
 uses
+  UMenu,
   URecord,
   UUIScreen;
 
@@ -89,6 +90,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       procedure Clicked(ID: integer); override;
       procedure Wheel(Dir: integer); override;
     public
@@ -105,6 +107,7 @@ uses
   ActiveX,
   ShlObj,
   {$ENDIF}
+  UAccessibility,
   sdl2,
   Math,
   StrUtils,
@@ -841,6 +844,17 @@ begin
     Box(UIW - UIEdge + 24, TOP_Y, 6, Area, 3, White, 0.18);
     Box(UIW - UIEdge + 24, TOP_Y + Area * fScroll / Total, 6, Area * Area / Total, 3, White, 0.8);
   end;
+end;
+
+procedure TScreenSettings.Say(var S: TSpoken);
+begin
+  if fFolders then
+    Exit; // the panel says it
+  S.Part := fRows[Row].Group;
+  S.Focus := fRows[Row].Name;
+  AccAppend(S.Focus, fRows[Row].Value, ': ');
+  S.Note := fNote;
+  S.More := fRows[Row].Info;
 end;
 
 procedure TScreenSettings.Paint;

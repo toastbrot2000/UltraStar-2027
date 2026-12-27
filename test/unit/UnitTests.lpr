@@ -22,6 +22,7 @@ uses
   TestQueue,
   TestPhone,
   TestWeb,
+  TestSpeech,
   TestUpdate;
 
 var

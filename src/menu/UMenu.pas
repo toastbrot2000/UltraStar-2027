@@ -41,6 +41,15 @@ uses
 type
   PMenu = ^TMenu;
 
+  // what a screen shows, in words, see UAccessibility
+  TSpoken = record
+    Place: UTF8String; // the screen, or a question on it
+    Part:  UTF8String; // a list or a step on it
+    Focus: UTF8String; // what is selected
+    Note:  UTF8String; // a short message
+    More:  UTF8String; // only when somebody asks for it
+  end;
+
   // what every screen can do
   TMenu = class
     public
@@ -61,6 +70,7 @@ type
       procedure OnShowFinish; virtual;
       procedure OnHide; virtual;
       procedure OnWindowResized; virtual;
+      procedure Describe(var S: TSpoken); virtual; // S is empty before
   end;
 
 implementation
@@ -97,6 +107,10 @@ begin
 end;
 
 procedure TMenu.OnWindowResized;
+begin
+end;
+
+procedure TMenu.Describe(var S: TSpoken);
 begin
 end;
 

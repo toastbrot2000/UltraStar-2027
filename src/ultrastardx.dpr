@@ -129,6 +129,8 @@ uses
   UPlaylist         in 'base\UPlaylist.pas',
   UCommandLine      in 'base\UCommandLine.pas',
   UTestScript       in 'base\UTestScript.pas',
+  UAccessibility    in 'base\UAccessibility.pas',
+  UCountIn          in 'base\UCountIn.pas',
   URingBuffer       in 'base\URingBuffer.pas',
   UPathUtils        in 'base\UPathUtils.pas',
   UNote             in 'base\UNote.pas',

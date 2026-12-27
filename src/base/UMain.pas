@@ -71,6 +71,8 @@ function PopupVisible: boolean; // a message covers the screen
 implementation
 
 uses
+  UAccessibility,
+  UCountIn,
   USetups,
   UCompanion,
   UPhone,
@@ -213,6 +215,8 @@ begin
     if DataBase.Damaged <> '' then
       ShowMessage(Format(Language.Translate('SCORES_DAMAGED'), [DataBase.Damaged]));
 
+    AccStart;
+
     // the first run
     if not Ini.Filename.IsFile then
       Ini.Save;
@@ -276,6 +280,8 @@ begin
 
     if Assigned(Ini) then
       Ini.SaveWindow;
+    AccStop;
+    CountInFree;
     Log.LogStatus('Finalize Media', 'Finalization');
     FinalizeMedia();
 
@@ -367,6 +373,7 @@ begin
 
       // display
       Done := not Display.Draw;
+      AccTick;
       if not TestScriptTick then
         Done := true;
       Renderer.SwapBuffers;
@@ -556,6 +563,9 @@ begin
             // if print is pressed -> make screenshot and save to screenshot path
             if (SimKey = SDLK_SYSREQ) or (SimKey = SDLK_PRINTSCREEN) then
               Display.HandleSDLScreenshotKey(SimKey, Event.key.keysym._mod)
+            // reads the screen aloud
+            else if AccKey(SimKey) then
+              // done
             // a message is over the screen
             else if PopupVisible then
               Popup.ParseInput(SimKey)

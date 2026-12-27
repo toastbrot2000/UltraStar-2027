@@ -45,6 +45,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -54,10 +55,12 @@ type
 
 // the list itself, also shown over a paused song
 procedure DrawKeyList;
+function KeyListText: UTF8String;
 
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   UCanvas,
@@ -199,6 +202,50 @@ begin
   Section('UI_KEYS_WHO', Who);
   Section('UI_KEYS_AFTER', After);
   Section('UI_KEYS_ALWAYS', Always);
+end;
+
+// the same list in words
+function KeyListText: UTF8String;
+
+  procedure Section(const Title: string; const Lines: array of TLine);
+  var
+    I, P: integer;
+    Cap, Rest: string;
+    Text, Caps: UTF8String;
+  begin
+    AccAppend(Result, Tr(Title) + ':');
+    for I := 0 to High(Lines) do
+    begin
+      Caps := '';
+      Rest := Lines[I].Caps;
+      repeat
+        P := Pos(' ', Rest + ' ');
+        Cap := Copy(Rest, 1, P - 1);
+        Rest := Copy(Rest, P + 1, MaxInt);
+        if Cap = 'UI_CAP_SIDE' then
+          Cap := 'UI_CAP_ARROWS'; // the symbols are not read well
+        if Pos('_', Cap) > 0 then
+          Cap := Tr(Cap);
+        AccAppend(Caps, Cap, ' ');
+      until Rest = '';
+      Text := Caps + ': ' + Tr(Lines[I].Text);
+      AccAppend(Result, Text);
+    end;
+  end;
+
+begin
+  Result := '';
+  Section('UI_KEYS_SONGS', Songs_);
+  Section('UI_KEYS_WHO', Who);
+  Section('UI_KEYS_SING', Sing);
+  Section('UI_KEYS_AFTER', After);
+  Section('UI_PARTY', Party_);
+  Section('UI_KEYS_ALWAYS', Always);
+end;
+
+procedure TScreenKeys.Say(var S: TSpoken);
+begin
+  S.Focus := KeyListText;
 end;
 
 procedure TScreenKeys.Paint;

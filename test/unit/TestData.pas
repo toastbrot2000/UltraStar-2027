@@ -989,7 +989,7 @@ end;
 
 procedure TLanguageTest.EveryTextOfTheProgramExists;
 const
-  OURS: array[0..2] of string = ('UI_', 'HUD_', 'POPUP_');
+  OURS: array[0..3] of string = ('UI_', 'HUD_', 'POPUP_', 'ACC_');
 var
   E, Used: TStringList;
   I, K: integer;

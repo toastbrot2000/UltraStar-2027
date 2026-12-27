@@ -40,6 +40,7 @@ uses
   Types,
   UCommon,
   UIni,
+  UMenu,
   UMusic,
   URenderer;
 
@@ -147,6 +148,7 @@ type
       // keys while paused, true = used
       function ParseKey(Key: cardinal): boolean;
       function ParseMouse(X, Y: real; Click: boolean): boolean;
+      procedure Describe(var S: TSpoken); // the pause menu, for a screen reader
       property Focus: TRGB read fFocus;
       property SongColor: TRGB read fSongCol;
   end;
@@ -154,6 +156,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   UJoystick,
   UScreenKeys,
   UUIScreen,
@@ -1605,6 +1608,20 @@ begin
   TextMid(Hint, X, 1030, 28, wtLabel, White, 1, alRight);
   X := X - TextW(Hint, 28) - 14 - CapW(Tr('HUD_ENTER'), pbSouth);
   Cap(Tr('HUD_ENTER'), pbSouth, X, 1030);
+end;
+
+procedure TSingHud.Describe(var S: TSpoken);
+begin
+  if fView = pvKeys then
+  begin
+    S.Place := Tr('HUD_KEYS');
+    S.Focus := KeyListText;
+    Exit;
+  end;
+  S.Place := Tr('ACC_PAUSED');
+  S.Focus := AccNth(MenuText(MenuItem(fMenuSel)), fMenuSel + 1, MenuCount);
+  if MenuItem(fMenuSel) = miTiming then
+    S.More := Tr('HUD_TIMING_HELP');
 end;
 
 procedure TSingHud.ShowKeys(Resume: boolean);

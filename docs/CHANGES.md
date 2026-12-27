@@ -14,6 +14,7 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 - Review: after a song, R on the results shows the best and the shakiest lines of each singer again, with the video and the notes that were hit. Voices are not recorded.
 - A new party mode. It draws the pairs, offers songs from the whole library or from one playlist, announces each round and crowns a winner. Eleven kinds of rounds and surprises in the middle of songs, see `SCOPE.md`. The points of every party round are kept in a table of their own (`us_party_scores`), never among the high scores; the score file is copied once before the table is made.
 - Automatic tests for song files, scoring, high scores, settings, playlists, the queue, the party rules and the texts: `make test` or `test/run.sh`.
+- Screen readers (Windows, experimental): menus, songs, singers, pause menu, results and settings are read aloud through NVDA or a voice of Windows, and four clicks count in the singing after a long gap, see `screen-reader.md`. The speech output is by arminmoradi96, from UltraStar CE's pull request #601 (GPL-2.0-or-later); what the screens say and the count-in are new.
 - A loading screen and an icon.
 - Command line option `-testscript` for automatic tests. `-scorefile` is gone.
 

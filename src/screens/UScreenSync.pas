@@ -66,6 +66,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       function WantsPreview: boolean; override;
     public
       constructor Create; override;
@@ -78,6 +79,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -463,6 +465,29 @@ begin
   else
     Box(X - 40, MidY - 40, 80, 80, 40, FocusColor);
   TextMid(Format(Tr('UI_SYNC_DELAY'), [fPicture]), UIW / 2, 800, 34, wtBold, White, 1, alCenter);
+end;
+
+// while the microphones listen nobody may speak, not even the computer
+procedure TScreenSync.Say(var S: TSpoken);
+begin
+  case fStep of
+    syStart: S.Part := Tr('UI_SYNC_INFO');
+    syListen, syThink: S := Default(TSpoken);
+    syFailed:
+      begin
+        S.Part := Tr('UI_SYNC_FAILED');
+        if Length(fMics) = 0 then
+          AccAppend(S.Part, Tr('UI_SYNC_NO_MIC'))
+        else
+          AccAppend(S.Part, Tr('UI_SYNC_FAILED_INFO'));
+      end;
+    syPicture: S.Part := Tr('UI_SYNC_BALL');
+    syDone:
+      begin
+        S.Part := Tr('UI_SYNC_DONE');
+        AccAppend(S.Part, Tr('UI_SYNC_DONE_INFO'));
+      end;
+  end;
 end;
 
 procedure TScreenSync.Paint;

@@ -31,7 +31,7 @@ AI-generated images made by the owner of this fork with Google Gemini (Nano Bana
 
 ## Sounds (`game/sounds/`)
 
-`start.wav`, `back.wav`, `option.wav` and `applause.wav` were calculated by a script that Claude wrote once (removed afterwards). No recordings or samples of others are used. License: GPL-2.0-or-later.
+`start.wav`, `back.wav`, `option.wav`, `applause.wav`, `count.wav` and `count-last.wav` were calculated by scripts that Claude wrote once (removed afterwards). No recordings or samples of others are used. License: GPL-2.0-or-later.
 
 ## About files without a recorded source
 

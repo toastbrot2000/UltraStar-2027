@@ -122,6 +122,7 @@ type
     function ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean; override;
     procedure UpdateMedleyStats(medley_end: boolean);
     procedure OnSentenceEnd(Track: integer; SentenceIndex: cardinal);     // for linebonus + singbar
+    procedure Describe(var S: TSpoken); override;
     property CountIn: boolean read fCountIn write fCountIn;
     property FirstNote: real read fFirstNote;
   end;
@@ -132,6 +133,7 @@ var screenSingViewRef: TScreenSingView;
 implementation
 
 uses
+  UAccessibility,
   UCompanion,
   UProfiles,
   UCommandLine,
@@ -351,6 +353,22 @@ begin
   Result := true;
   if Paused then
     Result := screenSingViewRef.Hud.ParseMouse(X, Y, BtnDown and (MouseButton = SDL_BUTTON_LEFT));
+end;
+
+// Nothing by itself while somebody sings, only the pause menu. Whoever asks
+// hears how long it takes and the points so far.
+procedure TScreenSingController.Describe(var S: TSpoken);
+var
+  I, Left: integer;
+begin
+  if Paused then
+    screenSingViewRef.Hud.Describe(S);
+  Left := Max(0, Round(LyricsState.TotalTime - LyricsState.GetCurrentTime));
+  AccAppend(S.More, Format(Language.Translate('ACC_LEFT'), [Left div 60, Left mod 60]));
+  // a round in a party may hide them
+  if not Party.Running then
+    for I := 0 to Min(PlayersPlay, Length(Player)) - 1 do
+      AccAppend(S.More, Player[I].Name + ': ' + Format(Language.Translate('ACC_POINTS'), [Player[I].ScoreTotalInt]));
 end;
 
 procedure TScreenSingController.Pause;

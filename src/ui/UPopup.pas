@@ -28,6 +28,8 @@ type
       procedure ParseInput(PressedKey: cardinal);
       procedure ParseMouse(BtnDown: boolean);
       property Visible: boolean read fVisible;
+      property Title: UTF8String read fTitle;
+      property Text: UTF8String read fText;
   end;
 
 var

@@ -46,6 +46,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       procedure Wheel(Dir: integer); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
@@ -58,6 +59,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -119,6 +121,27 @@ end;
 procedure TScreenHighScores.Wheel(Dir: integer);
 begin
   fFirst := Max(0, Min(fFirst + Dir, Length(fScores) - ROWS));
+end;
+
+procedure TScreenHighScores.Say(var S: TSpoken);
+var
+  I, Rank: integer;
+  Text: UTF8String;
+begin
+  S.Part := AccBy(TitleOf(fSong), fSong.Artist);
+  if Length(fScores) = 0 then
+    S.Focus := Tr('UI_NOBODY');
+  for I := fFirst to Min(High(fScores), fFirst + ROWS - 1) do
+  begin
+    Rank := I;
+    while (Rank > 0) and (fScores[Rank - 1].Score = fScores[I].Score) do
+      Dec(Rank);
+    Text := IntToStr(Rank + 1) + ', ' + fScores[I].Name;
+    AccAppend(Text, Format(Tr('ACC_POINTS'), [fScores[I].Score]), ', ');
+    AccAppend(Text, Tr(LevelNames[fScores[I].Level]), ', ');
+    AccAppend(Text, DateText(fScores[I].Date), ', ');
+    AccAppend(S.Focus, Text);
+  end;
 end;
 
 procedure TScreenHighScores.Paint;

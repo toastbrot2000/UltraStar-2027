@@ -77,6 +77,7 @@ type
       fBoard: boolean;     // the letters for a controller are open
       fBoardX, fBoardY: integer;
       fBoardBig: boolean;
+      fHead, fPanel, fRow: UTF8String; // what was drawn last, to be read aloud
       procedure ChooseButtons;
       procedure DrawBoard;
       procedure BoardButton(Button: TPadButton);
@@ -98,6 +99,8 @@ type
       procedure Wheel(Dir: integer); virtual;
       procedure Answered(Tag: integer); virtual; // the question was answered with yes
       procedure Refused(Tag: integer); virtual;
+      // for a screen reader: S has the headline, the open panel and its selected row
+      procedure Say(var S: TSpoken); virtual;
       function BackSong: TSong; virtual;
       function WantsPreview: boolean; virtual; // keeps the music of the selected song
 
@@ -120,6 +123,7 @@ type
       function ParseInput(PressedKey: cardinal; CharCode: UCS4Char; PressedDown: boolean): boolean; override;
       function ParseMouse(MouseButton: integer; BtnDown: boolean; X, Y: integer): boolean; override;
       function ParseController(Pad: integer; Button: TPadButton; Repeated: boolean): boolean; override;
+      procedure Describe(var S: TSpoken); override;
   end;
 
   // sound and video of the song that is selected
@@ -184,6 +188,7 @@ function FitEnd(S: UTF8String; MaxW, Size: single; Weight: TWeight): UTF8String;
 implementation
 
 uses
+  UAccessibility,
   UProfiles,
   USetups,
   sdl2,
@@ -832,6 +837,9 @@ begin
 
   fZoneCount := 0;
   fHintCount := 0;
+  fHead := '';
+  fPanel := '';
+  fRow := '';
   Paint;
   if fTyping and fBoard and (LastInputDevice <> idKeyboard) then
     DrawBoard;
@@ -1095,6 +1103,7 @@ end;
 
 procedure TUIScreen.Headline(const S: UTF8String; Y: single);
 begin
+  fHead := S;
   TextMid(S, UIEdge, Y + 38, 76, wtBlack, White);
 end;
 
@@ -1123,6 +1132,7 @@ begin
     H := H + 80;
   X := UIW - UIEdge - PANEL_W;
   Top := Min(UIH - 120, BoardTop - 20) - H;
+  fPanel := Title;
   Box(X, Top, PANEL_W, H, 28, Black);
   Zone(X, Top, PANEL_W, H, -1);
   TextMid(FitText(Title, PANEL_W - 68, 44, wtBold), X + 34, Top + 34 + 22, 44, wtBold, White);
@@ -1145,6 +1155,8 @@ begin
   begin
     Box(X, Y, PANEL_W - 68, RowH, 16, White);
     Col := Black;
+    fRow := Text;
+    AccAppend(fRow, Value, ': ');
   end;
   W := 0;
   if Value <> '' then
@@ -1207,6 +1219,50 @@ begin
   Paragraph(fAskText, X, Y + 162, W - 112, 34, 46, wtLabel, White, 0.9);
   Btn(fAskYes, not fAskNo, ASK_YES);
   Btn(Tr('UI_CANCEL'), fAskNo, ASK_NO);
+end;
+
+// ---------------------------------------------------------------- read aloud
+
+procedure TUIScreen.Say(var S: TSpoken);
+begin
+  // a screen that says nothing itself
+  if S.Focus = '' then
+    AccAppend(S.Part, Tr('ACC_NOT_YET'));
+end;
+
+procedure TUIScreen.Describe(var S: TSpoken);
+var
+  I: integer;
+  Keys, Name: UTF8String;
+begin
+  Keys := '';
+  if Asking then
+  begin
+    S.Place := fAskTitle;
+    S.Part := fAskText;
+    S.Focus := fAskYes;
+    if fAskNo then
+      S.Focus := Tr('UI_CANCEL');
+    Exit;
+  end;
+  S.Place := fHead;
+  S.Part := fPanel;
+  S.Focus := fRow;
+  Say(S);
+  if fTyping and fBoard and (LastInputDevice <> idKeyboard) then
+  begin
+    AccAppend(S.Part, S.Focus);
+    S.Focus := UCS4ToUTF8String(UCS4Char(BOARD[fBoardY, fBoardX]));
+  end;
+  for I := 0 to fHintCount - 1 do
+    if fHints[I].Cap <> '' then
+    begin
+      Name := fHints[I].Cap;
+      if (Name = Arrows) or (Name = ArrowsUp) then
+        Name := Tr('UI_CAP_ARROWS');
+      AccAppend(Keys, Name + ': ' + fHints[I].Text, ', ');
+    end;
+  AccAppend(S.More, Keys);
 end;
 
 // ---------------------------------------------------------------- input

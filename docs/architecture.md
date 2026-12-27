@@ -23,6 +23,8 @@ our own unit. That way fixes from USDX and UltraStar CE stay easy to bring in.
 | `src/base/UPhone.pas` | The phone remote itself: what the phones see (`BuildState`, `BuildLibrary`), wishes and votes, the host's commands (`Run`). | Main thread, except `Answer` |
 | `src/base/UCompanion.pas` | The second screen on this computer, and the queue of songs that the phones use too. | Main thread, except its page server |
 | `src/base/UUpdate.pas` | Looks for a new release on GitHub after the player agrees, loads the setup and checks its digest. | Its own thread |
+| `src/base/UAccessibility.pas` | Reads the screens aloud through NVDA or a voice of Windows. Every screen describes itself in `Describe` (or `Say`), the unit compares that with the last picture and speaks what is new. | Main thread |
+| `src/base/UCountIn.pas` | The four clicks before the singing begins after a long gap. | Main thread |
 | `relay/worker.js` | The relay: a Cloudflare Worker with one Durable Object per evening. | |
 | `game/phone/index.html`, `game/companion/index.html` | The pages, one file each, no build step. | |
 

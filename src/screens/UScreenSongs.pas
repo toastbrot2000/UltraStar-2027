@@ -143,6 +143,7 @@ type
       procedure Hovered(ID: integer); override;
       procedure Wheel(Dir: integer); override;
       procedure Answered(Tag: integer); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -161,6 +162,7 @@ function ViewName(View: TView): UTF8String;
 implementation
 
 uses
+  UAccessibility,
   USetups,
   sdl2,
   Classes,
@@ -1711,6 +1713,82 @@ begin
     TextMid(Tr('UI_EMPTY_LIST'), UIEdge, 640, 40, wtLabel, White)
   else
     TextMid(Tr('UI_EMPTY_INFO'), UIEdge, 640, 40, wtLabel, White);
+end;
+
+procedure TScreenSongs.Say(var S: TSpoken);
+var
+  Stat: TSongStat;
+  Text: UTF8String;
+begin
+  if Songs.SongList.Count = 0 then
+  begin
+    S.Place := Tr('UI_NO_SONGS');
+    S.Part := Tr('UI_NO_SONGS_1');
+    Exit;
+  end;
+  S.Place := Tr('UI_KEYS_SONGS');
+  if fFinding then
+    S.Place := Tr('UI_SEARCH');
+  if (fNote <> '') and (SDL_GetTicks - fNoteSince < 2600) then
+    S.Note := fNote;
+
+  // a panel says itself what it is
+  if fPanel = pkName then
+  begin
+    S.Focus := fName;
+    if fName = '' then
+      S.Focus := Tr('UI_TYPE_NAME');
+  end;
+  if fPanel <> pkNone then
+    Exit;
+
+  if fFinding then
+  begin
+    S.Part := fWord;
+    if fWord = '' then
+    begin
+      S.Part := Tr('UI_FIND_HELP');
+      Exit;
+    end;
+    if Length(fList) = 0 then
+      AccAppend(S.Part, Tr('UI_FIND_NOTHING'))
+    else
+      AccAppend(S.Part, SongsText(Length(fList)), ', ');
+  end
+  else
+  begin
+    S.Part := ViewName(fView);
+    if HasGroups then
+    begin
+      Text := fGroups[fGroup].Name;
+      AccAppend(Text, SongsText(fGroups[fGroup].Count), ', ');
+      if fOnGroups then
+      begin
+        S.Focus := AccNth(Text, fGroup + 1, Length(fGroups));
+        Exit;
+      end;
+      AccAppend(S.Part, Text, ', ');
+    end;
+  end;
+  if Current = nil then
+  begin
+    if not fFinding then
+    begin
+      S.Focus := Tr('UI_EMPTY');
+      if fView = vwPlaylists then
+        AccAppend(S.Focus, Tr('UI_EMPTY_LIST'));
+    end;
+    Exit;
+  end;
+  Text := AccBy(TitleOf(Current), Current.Artist);
+  if Current.isDuet then
+    AccAppend(Text, Tr('UI_DUET'), ', ');
+  S.Focus := AccNth(Text, fPos + 1, Length(fList));
+  if Current.Year > 0 then
+    S.More := IntToStr(Current.Year);
+  Stat := Profiles.StatOf(Current);
+  if Assigned(Stat) and (Stat.Best > 0) then
+    AccAppend(S.More, Format(Tr('UI_RECORD'), [IntToStr(Stat.Best), Stat.BestBy]));
 end;
 
 procedure TScreenSongs.Paint;

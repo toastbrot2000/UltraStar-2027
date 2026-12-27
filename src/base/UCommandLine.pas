@@ -124,6 +124,8 @@ begin
   writeln('  '+ Fmt(cDebug) +' : Display Debugging info');
   writeln('  '+ Fmt(cCheckSongs) +' : Fully validate song files during startup');
   writeln('  '+ Fmt(cSong + ' <file>') +' : Sing only the given song file, then exit');
+  writeln('  '+ Fmt('screenreader') +' : Speak the menus, also when no screen reader was found');
+  writeln('  '+ Fmt('noscreenreader') +' : Never speak');
   writeln('  '+ Fmt('testscript <f>') +' : Developer tool: play back scripted input, see UTestScript.pas');
   writeln;
 

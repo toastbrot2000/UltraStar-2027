@@ -86,6 +86,7 @@ type
       procedure Clicked(ID: integer); override;
       procedure Hovered(ID: integer); override;
       procedure Wheel(Dir: integer); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -102,6 +103,7 @@ function MicCount: integer;
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -765,6 +767,66 @@ begin
   W := (UIW - 2 * UIEdge - (Cols - 1) * 32) / Cols;
   for I := 0 to N - 1 do
     DrawMic(I, UIEdge + (I mod Cols) * (W + 32), Top + (I div Cols) * (H + 18), W, H);
+end;
+
+procedure TScreenPlayers.Say(var S: TSpoken);
+var
+  I: integer;
+  P: TProfile;
+  Text: UTF8String;
+begin
+  if not fManage and (fMics = 0) then
+  begin
+    if Length(AudioInputProcessor.DeviceList) > 0 then
+    begin
+      S.Place := Tr('UI_PT_NO_MIC');
+      S.Part := Tr('UI_NO_MIC_3');
+    end
+    else
+    begin
+      S.Place := Tr('UI_NO_MIC');
+      S.Part := Tr('UI_NO_MIC_1');
+    end;
+    AccAppend(S.Part, Tr('UI_NO_MIC_2'));
+    Exit;
+  end;
+
+  if not fManage then
+  begin
+    // who has which microphone so far
+    for I := 0 to fCount - 1 do
+    begin
+      Text := Format(Tr('HUD_MIC'), [I + 1]);
+      if Duet then
+        AccAppend(Text, PartName(I), ', ');
+      if Assigned(fPicks[I]) then
+        AccAppend(Text, fPicks[I].Name, ': ')
+      else
+        AccAppend(Text, Tr('HUD_GUEST'), ': ');
+      AccAppend(S.Part, Text);
+    end;
+    // changes while somebody speaks, so only for those who ask
+    for I := 0 to fMics - 1 do
+      if (I <= High(fMicState)) and fMicState[I] and (SDL_GetTicks - fMicHeard[I] > 5000) then
+        AccAppend(S.More, Format(Tr('HUD_MIC_SILENT'), [I + 1]));
+    if fReady then
+      Exit;
+  end;
+
+  P := ItemProfile(fSel);
+  if IsNew(fSel) then
+    Text := Tr('UI_NEW_PLAYER')
+  else if P = nil then
+  begin
+    Text := Tr('HUD_GUEST');
+    AccAppend(Text, Tr('UI_NOT_SAVED'), ', ');
+  end
+  else
+  begin
+    Text := P.Name;
+    AccAppend(Text, SongsText(P.Songs), ', ');
+  end;
+  S.Focus := AccNth(Text, fSel + 1, ItemCount);
 end;
 
 procedure TScreenPlayers.Paint;

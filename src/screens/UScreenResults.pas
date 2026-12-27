@@ -38,6 +38,7 @@ interface
 uses
   UCommon,
   UIni,
+  UMenu,
   UProfiles,
   USong,
   UUIScreen;
@@ -73,6 +74,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -85,6 +87,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -618,6 +621,33 @@ begin
     TextMid(DateText(S.Date), TextX, TOP_Y + 76, 26, wtLabel, White, 0.9);
     LevelBars(TextX + TextW(DateText(S.Date), 26) + 16, TOP_Y + 85, S.Level, White);
   end;
+end;
+
+procedure TScreenResults.Say(var S: TSpoken);
+var
+  I: integer;
+  Text: UTF8String;
+begin
+  S.Place := Tr('ACC_RESULTS');
+  if IsTotal then
+    S.Part := Tr('SING_TOTAL')
+  else
+    S.Part := AccBy(TitleOf(fSong), fSong.Artist);
+  for I := 0 to PlayersPlay - 1 do
+  begin
+    Text := Player[I].Name;
+    if Player[I].ScoreTotalInt > 0 then
+      AccAppend(Text, Format(Tr('ACC_POINTS'), [Player[I].ScoreTotalInt]), ': ');
+    AccAppend(Text, Rating(I), ', ');
+    AccAppend(Text, Remark(I));
+    AccAppend(S.Focus, Text);
+    if Player[I].ScoreTotalInt > 0 then
+      AccAppend(S.More, Player[I].Name + ': ' + Format(Tr('UI_NOTES') + ' %d, ' + Tr('UI_GOLDEN') + ' %d, ' + Tr('UI_LINES') + ' %d',
+        [Player[I].ScoreInt, Player[I].ScoreGoldenInt, Player[I].ScoreLineInt]));
+  end;
+  if fSaved then
+    for I := 0 to Min(2, High(fTop)) do
+      AccAppend(S.More, IntToStr(I + 1) + ', ' + fTop[I].Name + ': ' + Format(Tr('ACC_POINTS'), [fTop[I].Score]));
 end;
 
 procedure TScreenResults.Paint;

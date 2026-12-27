@@ -25,6 +25,13 @@ unit UReview;
  * Remembers which beats every singer hit, never the voice itself. After the
  * song it finds the best and the weakest line of everybody, and cuts a short film
  * of whole passages. Nothing of this is written to a file, the next song replaces it.
+ *
+ * The weakest line ("Shaky moment") is in the film on purpose, also with several
+ * singers: it is a fun moment to laugh about together. The film never starts by
+ * itself, only when somebody presses R on the results or in the party, and it
+ * ends on the best moment of all, so the evening goes on with a good one.
+ * (Only if nobody sang a single line well enough to count as their best does
+ * another passage come last, see Order.)
  *}
 
 interface

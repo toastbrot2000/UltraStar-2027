@@ -53,6 +53,7 @@ type
       fFirstEver: boolean;     // nobody had sung the song
       fShown: boolean; // the fade is over, now things may move
       fSince: cardinal;        // start of counting up
+      fRankHeard: boolean;     // the sound of the rank was played
       function Medley: boolean;
       function IsTotal: boolean;
       function ColorOf(P: integer): TRGB;
@@ -94,6 +95,7 @@ uses
   ULanguage,
   UMusic,
   UNote,
+  URanks,
   UReview,
   USinging,
   USongs;
@@ -164,7 +166,10 @@ begin
   fShown := Again;
   ShowRound(High(PlaylistMedley.Stats));
   if Again then
+  begin
     fSince := SDL_GetTicks - SEEN;
+    fRankHeard := true; // back from the review: heard already
+  end;
 end;
 
 procedure TScreenResults.OnShowFinish;
@@ -187,6 +192,7 @@ var
 begin
   fRound := EnsureRange(I, 0, Max(0, High(PlaylistMedley.Stats)));
   fSince := SDL_GetTicks;
+  fRankHeard := false;
   if Medley then
   begin
     for P := 0 to Min(PlayersPlay, Length(PlaylistMedley.Stats[fRound].Player)) - 1 do
@@ -271,20 +277,12 @@ begin
 end;
 
 function TScreenResults.Rating(P: integer): UTF8String;
-const
-  Names: array[0..7] of string = ('TONE_DEAF', 'AMATEUR', 'WANNABE', 'HOPEFUL', 'RISING_STAR', 'LEAD_SINGER', 'SUPERSTAR', 'ULTRASTAR');
-  Limits: array[0..6] of integer = (2010, 4010, 5010, 6010, 7510, 8510, 9010);
-var
-  I: integer;
 begin
   if Player[P].ScoreTotalInt = 0 then
     Result := Tr('UI_NO_POINTS')
   else
   begin
-    I := 0;
-    while (I <= High(Limits)) and (Player[P].ScoreTotalInt >= Limits[I]) do
-      Inc(I);
-    Result := Tr('SING_SCORE_' + Names[I]);
+    Result := RankName(RankOf(Player[P].ScoreTotalInt));
     if fSaved and (Singers[P] = nil) then
       Result := Result + Tr('UI_NOT_SAVED_TOO');
   end;
@@ -429,6 +427,13 @@ begin
 
   RowX := X;
   Text := Rating(P);
+  // a star of the rank, from a spark to a big one, once the points are counted
+  if RankOf(Player[P].ScoreTotalInt) > 0 then
+  begin
+    A := EaseOut(Phase(COUNT_TIME, 360));
+    Star(RowX + 24, Y, (14 + 4.5 * RankOf(Player[P].ScoreTotalInt)) * (0.6 + 0.4 * A), Col, A);
+    RowX := RowX + 64;
+  end;
   TextMid(Text, RowX, Y, 44, wtBold, Col);
   RowX := RowX + TextW(Text, 44, wtBold) + 34;
   Text := Remark(P);
@@ -623,7 +628,17 @@ end;
 procedure TScreenResults.Paint;
 var
   High_: single;
+  P, Best: integer;
 begin
+  // the sound of the best rank, once the points are counted
+  if not fRankHeard and fShown and (Counted >= 1) then
+  begin
+    fRankHeard := true;
+    Best := 0;
+    for P := 0 to PlayersPlay - 1 do
+      Best := Max(Best, RankOf(Player[P].ScoreTotalInt));
+    PlayRank(Best);
+  end;
   if PlayersPlay <= 2 then
     DrawTwo
   else

@@ -150,7 +150,7 @@ begin
   // TLyricsState.UpdateBeats). When the music ends right after the last note,
   // its last moment would not be heard yet, so the lyrics clock runs on for
   // that long; no later note can count, the scoring stays behind the end.
-  // Found by Daniel Gruss for UltraStar CE (commit e1978281, GPL-2.0-or-later);
+  // Found by dgruss (github.com/dgruss) for UltraStar CE (commit e1978281, GPL-2.0-or-later);
   // this is a smaller version of our own for the one delay of this game.
   if not Ending then
     ScreenSing.TailEnd := -1

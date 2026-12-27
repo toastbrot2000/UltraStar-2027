@@ -255,6 +255,9 @@ type
   // names are not there any more. One for one is sure; several are given out in
   // the order of their names, and Guess says the singers may be swapped.
   function PairAlike(const Name: UTF8String; Free_, Gone: TStringList; out Guess: boolean): UTF8String;
+  // of the microphones there now (Now_), those that can be Name come back: the same kind,
+  // used by no other device (Used) and not there when it was unplugged (Before, one per line)
+  procedure FreeAlike(const Name: UTF8String; Now_, Used: TStrings; const Before: UTF8String; Free_: TStringList);
 
 implementation
 
@@ -284,6 +287,22 @@ begin
   begin
     Result := Free_[Mine];
     Guess := true;
+  end;
+end;
+
+procedure FreeAlike(const Name: UTF8String; Now_, Used: TStrings; const Before: UTF8String; Free_: TStringList);
+var
+  I: integer;
+  Candidate: UTF8String;
+begin
+  Free_.Clear;
+  for I := 0 to Now_.Count - 1 do
+  begin
+    Candidate := Now_[I];
+    if (Candidate = '') or (MicKind(Candidate) <> MicKind(Name)) or (Used.IndexOf(Candidate) >= 0) or
+      (Pos(#10 + Candidate + #10, #10 + Before) > 0) then
+      Continue;
+    Free_.Add(Candidate);
   end;
 end;
 

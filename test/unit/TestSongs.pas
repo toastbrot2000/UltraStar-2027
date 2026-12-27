@@ -67,6 +67,7 @@ type
   // a microphone pulled out during a song
   TMicTest = class(TTestCase)
     published
+      procedure TwinThatWasThereIsNotTheOneBack;
       procedure WindowsNumberIsNotTheKind;
       procedure UnpluggedGoesQuietAndComesBack;
       procedure TwoAlikeAreNotGuessedSilently;
@@ -758,6 +759,33 @@ begin
   finally
     Free_.Free;
     Gone.Free;
+  end;
+end;
+
+procedure TMicTest.TwinThatWasThereIsNotTheOneBack;
+var
+  Now_, Used, Free_: TStringList;
+begin
+  Now_ := TStringList.Create;
+  Used := TStringList.Create;
+  Free_ := TStringList.Create;
+  try
+    // a second microphone of the same kind is plugged in, but nobody sings into it
+    Used.Add('Mic (USB)');
+    Now_.Add('Mic (2- USB)');
+    Now_.Add('Speakers (Realtek)');
+    FreeAlike('Mic (USB)', Now_, Used, 'Mic (2- USB)'#10'Speakers (Realtek)'#10, Free_);
+    AssertEquals('the unused one is no replacement', 0, Free_.Count);
+
+    // the real one comes back with a new number
+    Now_.Add('Mic (3- USB)');
+    FreeAlike('Mic (USB)', Now_, Used, 'Mic (2- USB)'#10'Speakers (Realtek)'#10, Free_);
+    AssertEquals(1, Free_.Count);
+    AssertEquals('Mic (3- USB)', Free_[0]);
+  finally
+    Now_.Free;
+    Used.Free;
+    Free_.Free;
   end;
 end;
 

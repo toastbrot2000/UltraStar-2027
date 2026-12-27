@@ -214,6 +214,7 @@ begin
 
     // open database
     ScoreDB   := TSQLiteDatabase.Create(Filename.ToUTF8);
+    ScoreDB.SetTimeout(2000); // another program may be busy with the file for a moment
     fFilename := Filename;
 
     Version := GetVersion();

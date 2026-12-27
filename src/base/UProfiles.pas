@@ -536,6 +536,18 @@ begin
   ForgetStats;
 end;
 
+// nil if the file cannot be read right now: a list stays empty, the game goes on
+function Query(const SQL: UTF8String; const Values: array of const): TSQLiteUniTable;
+begin
+  Result := nil;
+  try
+    Result := DataBase.DB.GetUniTable(SQL, Values);
+  except
+    on E: Exception do
+      Log.LogError(E.Message, 'TProfiles.Query');
+  end;
+end;
+
 // the middle one of the last 15 songs: one bad evening does not count much
 function TProfiles.UsualScore(P: TProfile): integer;
 var
@@ -547,9 +559,9 @@ begin
   if (DataBase.DB = nil) or (P = nil) then
     Exit;
   List := nil;
-  T := DataBase.DB.GetUniTable('SELECT [Score] FROM [us_scores] WHERE [ProfileID] = ? ORDER BY [Date] DESC LIMIT 15', [P.ID]);
+  T := Query('SELECT [Score] FROM [us_scores] WHERE [ProfileID] = ? ORDER BY [Date] DESC LIMIT 15', [P.ID]);
   try
-    while not T.EOF do
+    while Assigned(T) and not T.EOF do
     begin
       S := T.FieldAsInteger(0);
       K := Length(List);
@@ -575,10 +587,10 @@ var
   T: TSQLiteUniTable;
 begin
   Result := nil;
-  T := DataBase.DB.GetUniTable('SELECT s.[Artist], s.[Title], MAX(c.[Score]) FROM [us_scores] c JOIN [us_songs] s ON s.[ID] = c.[SongID] ' +
+  T := Query('SELECT s.[Artist], s.[Title], MAX(c.[Score]) FROM [us_scores] c JOIN [us_songs] s ON s.[ID] = c.[SongID] ' +
     'WHERE c.[ProfileID] = ? GROUP BY c.[SongID] ORDER BY 3 DESC LIMIT ?', [P.ID, MaxCount]);
   try
-    while not T.EOF do
+    while Assigned(T) and not T.EOF do
     begin
       SetLength(Result, Length(Result) + 1);
       Result[High(Result)] := Default(TSongScore);
@@ -605,11 +617,11 @@ begin
   Result := nil;
   if DataBase.DB = nil then
     Exit;
-  T := DataBase.DB.GetUniTable('SELECT c.[rowid], c.[ProfileID], c.[Player], c.[Score], c.[Difficulty], c.[Date], p.[Name] ' +
+  T := Query('SELECT c.[rowid], c.[ProfileID], c.[Player], c.[Score], c.[Difficulty], c.[Date], p.[Name] ' +
     'FROM [us_scores] c JOIN [us_songs] s ON s.[ID] = c.[SongID] LEFT JOIN [us_profiles] p ON p.[ID] = c.[ProfileID] ' +
     'WHERE s.[Artist] = ? AND s.[Title] = ? ORDER BY c.[Score] DESC, c.[Date]', [Song.Artist, Song.Title]);
   try
-    while not T.EOF do
+    while Assigned(T) and not T.EOF do
     begin
       S := Default(TSongScore);
       S.Row := T.FieldAsInteger(0);
@@ -671,10 +683,10 @@ begin
     if DataBase.DB <> nil then
     begin
       // SQLite takes the other columns from the row with the highest score
-      T := DataBase.DB.GetUniTable('SELECT s.[Artist], s.[Title], s.[TimesPlayed], MAX(c.[Score]), c.[Player], p.[Name] ' +
-        'FROM [us_songs] s LEFT JOIN [us_scores] c ON c.[SongID] = s.[ID] LEFT JOIN [us_profiles] p ON p.[ID] = c.[ProfileID] GROUP BY s.[ID]');
+      T := Query('SELECT s.[Artist], s.[Title], s.[TimesPlayed], MAX(c.[Score]), c.[Player], p.[Name] ' +
+        'FROM [us_songs] s LEFT JOIN [us_scores] c ON c.[SongID] = s.[ID] LEFT JOIN [us_profiles] p ON p.[ID] = c.[ProfileID] GROUP BY s.[ID]', []);
       try
-        while not T.EOF do
+        while Assigned(T) and not T.EOF do
         begin
           S := TSongStat.Create;
           S.Times := T.FieldAsInteger(2);

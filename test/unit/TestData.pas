@@ -35,6 +35,8 @@ type
       procedure LettersTellPlayersApart;
       procedure DamagedFileIsKeptAndReplaced;
       procedure DamageInTheMiddle;
+      procedure BusyFileStopsNothing;
+      procedure FileThatCannotBeOpened;
   end;
 
   TSettingsTest = class(TTestCase)
@@ -98,6 +100,52 @@ uses
 procedure TScoresTest.TearDown;
 begin
   CloseScores;
+end;
+
+// another program writes into the score file while the results are shown
+procedure TScoresTest.BusyFileStopsNothing;
+var
+  Other: TSQLiteDatabase;
+  S: TSong;
+  P: TProfile;
+begin
+  OpenScores;
+  S := MakeSong('Busy', '#ARTIST:Somebody'#10'#MP3:song.mp3'#10'#BPM:120'#10'#GAP:0'#10, ': 0 4 0 la'#10'E'#10);
+  P := TProfile.Create;
+  P.Name := 'Anna';
+  Profiles.Add(P);
+  AssertTrue(Profiles.AddScore(S, 1, 1, 1, P, 'Anna', 5000) > 0);
+  DataBase.DB.SetTimeout(100);
+  Other := TSQLiteDatabase.Create(ScoreFile);
+  try
+    Other.ExecSQL('BEGIN EXCLUSIVE');
+    AssertEquals(0, Length(Profiles.ScoresOf(S, false)));
+    AssertEquals(0, Length(Profiles.BestSongs(P, 3)));
+    AssertEquals(-1, Profiles.UsualScore(P));
+    AssertTrue(Profiles.StatOf(S) = nil);
+    Other.ExecSQL('ROLLBACK');
+  finally
+    Other.Free;
+  end;
+  Profiles.ForgetStats;
+  AssertEquals('all there again', 1, Length(Profiles.ScoresOf(S, false)));
+  AssertTrue(Profiles.StatOf(S) <> nil);
+end;
+
+// the message was freed although it belongs to SQLite, that ended the game without a word
+procedure TScoresTest.FileThatCannotBeOpened;
+var
+  DB: TSQLiteDatabase;
+begin
+  DB := nil;
+  try
+    DB := TSQLiteDatabase.Create(GetTempDir); // a folder
+    Fail('opened a folder');
+  except
+    on E: ESQLiteException do
+      AssertTrue(E.Message, Pos('Failed to open', E.Message) > 0);
+  end;
+  DB.Free;
 end;
 
 function Count(const What: string): integer;

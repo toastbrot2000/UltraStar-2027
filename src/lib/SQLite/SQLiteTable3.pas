@@ -289,9 +289,9 @@ begin
     if iResult <> SQLITE_OK then
       if Assigned(Fdb) then
       begin
-        Msg := Sqlite3_ErrMsg(Fdb);
+        // belongs to SQLite and must not be freed
         raise ESqliteException.CreateFmt('Failed to open database "%s" : %s',
-          [FileName, Msg]);
+          [FileName, Sqlite3_ErrMsg(Fdb)]);
       end
       else
         raise ESqliteException.CreateFmt('Failed to open database "%s" : unknown error',

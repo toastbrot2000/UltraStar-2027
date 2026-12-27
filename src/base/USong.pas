@@ -63,6 +63,7 @@ uses
 
 const
   MIN_BPM = 1.0; // minimum allowed BPM to avoid divide-by-zero
+  MAX_BPM = 100000.0; // the game looks at every single beat, more would stop it
 type
 
 
@@ -1151,7 +1152,7 @@ begin
       StringReplace(Value, ',', '.', [rfReplaceAll]);
       self.BPM := StrToFloatI18n(Value) * Mult * 4;
 
-      if self.BPM < MIN_BPM then
+      if not ((self.BPM >= MIN_BPM) and (self.BPM <= MAX_BPM)) then // also for NaN
       begin
         Log.LogError('Invalid BPM value "' + Value + '" in ' + FullFileName + '"',
           'TSong.ReadTXTHeader');

@@ -59,6 +59,8 @@ type
       procedure TearDown; override;
     published
       procedure ReadsAndWrites;
+      procedure ArtistsWithOddLetters;
+      procedure HandWrittenLists;
       procedure MissingSongsKeepTheirLine;
       procedure WholeLibraryMissing;
       procedure ReturningSongKeepsItsPlace;
@@ -702,6 +704,47 @@ begin
   AssertEquals('a colon in the title', 2, M.Playlists[0].Items[0].SongID);
   AssertEquals(0, M.Playlists[0].Items[1].SongID);
   M.Free;
+end;
+
+// a colon or a # in the artist: the song was gone from the list after the next start
+procedure TPlaylistTest.ArtistsWithOddLetters;
+var
+  M: TPlayListManager;
+  N: integer;
+begin
+  CatSongs.Song[0].Artist := 'Mark 3:16';
+  CatSongs.Song[1].Artist := '#Hashtag';
+  M := TPlayListManager.Create;
+  N := M.AddPlaylist('Odd');
+  M.AddItem(0, N);
+  M.AddItem(1, N);
+  M.Free;
+  M := TPlayListManager.Create;
+  AssertEquals(2, Length(M.Playlists[0].Items));
+  AssertEquals('colon', 0, M.Playlists[0].Items[0].SongID);
+  AssertEquals('hash', 1, M.Playlists[0].Items[1].SongID);
+  M.Free;
+end;
+
+// written by hand or by the original: "Artist: Title", maybe without a #Songs line
+procedure TPlaylistTest.HandWrittenLists;
+var
+  M: TPlayListManager;
+begin
+  WriteText(PlaylistPath.ToNative + 'a.upl', '#Name: A'#10'#Songs:'#10'Artist 1:Title: 1'#10'Artist 2 : Title: 2'#10);
+  WriteText(PlaylistPath.ToNative + 'b.upl', '#Name: B'#10'Artist 0 : Title: 0'#10'Artist 2:Title: 2'#10);
+  M := TPlayListManager.Create;
+  try
+    AssertEquals(2, Length(M.Playlists));
+    AssertEquals(2, Length(M.Playlists[0].Items));
+    AssertEquals(1, M.Playlists[0].Items[0].SongID);
+    AssertEquals(2, M.Playlists[0].Items[1].SongID);
+    AssertEquals(2, Length(M.Playlists[1].Items));
+    AssertEquals(0, M.Playlists[1].Items[0].SongID);
+    AssertEquals(2, M.Playlists[1].Items[1].SongID);
+  finally
+    M.Free;
+  end;
 end;
 
 procedure TPlaylistTest.MissingSongsKeepTheirLine;

@@ -170,7 +170,9 @@ var
   SongID: Integer;
   Len: Integer;
   FilenameAbs: IPath;
+  InSongs, IsSong: boolean;
 begin
+  InSongs := false;
   //Load File
   try
     FilenameAbs := PlaylistPath.Append(Filename);
@@ -194,11 +196,15 @@ begin
   begin
     if (Length(Line) > 0) then
     begin
-      PosDelimiter := UTF8Pos(':', Line);
+      // the game writes "Artist : Title", an artist may have a colon or begin with #
+      PosDelimiter := UTF8Pos(' : ', Line) + 1;
+      IsSong := InSongs and (PosDelimiter > 1);
+      if not IsSong then
+        PosDelimiter := UTF8Pos(':', Line);
       if (PosDelimiter <> 0) then
       begin
         //Comment or Name String
-        if (Line[1] = '#') then
+        if (Line[1] = '#') and not IsSong then
         begin
           //Found Name Value
           if (Uppercase(Trim(copy(Line, 2, PosDelimiter - 2))) = 'NAME') then
@@ -209,7 +215,8 @@ begin
             Line := Trim(copy(Line, PosDelimiter + 1,Length(Line) - PosDelimiter));
             PlayLists[Index].FixedOrder := (UpperCase(Line) = 'ON');
           end
-            
+          else if (Uppercase(Trim(copy(Line, 2, PosDelimiter - 2))) = 'SONGS') then
+            InSongs := true;
         end
         //Song Entry
         else

@@ -30,6 +30,7 @@ type
     published
       procedure KnownSongsNotSungTonight;
       procedure NeverTwoVersionsOnScreen;
+      procedure AnswersAreNotWrongElsewhere;
       procedure TooFewSongs;
       procedure KeysIgnoreBracketsAndFeat;
       procedure PointsFallWithTime;
@@ -134,6 +135,23 @@ begin
       for K := 0 to I - 1 do
         AssertFalse('the same song again', Keys[Q[K].Song] = Keys[Q[I].Song]);
     end;
+  end;
+end;
+
+procedure TPartyQuizTest.AnswersAreNotWrongElsewhere;
+var
+  T, I, K, M: integer;
+  Q: TQuizItems;
+begin
+  for T := 1 to 200 do
+  begin
+    Q := PickQuiz(Songs, Keys);
+    AssertEquals(QUIZ_SONGS, Length(Q));
+    for I := 0 to High(Q) do
+      for M := 0 to High(Q) do
+        if M <> I then
+          for K := 0 to 3 do
+            AssertFalse('the answer of another song shown as wrong', Q[I].Choices[K] = Q[M].Song);
   end;
 end;
 

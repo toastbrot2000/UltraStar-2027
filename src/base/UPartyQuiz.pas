@@ -294,6 +294,10 @@ begin
         // not the same artist as the right one: then the cover alone would tell
         if (Songs[I].Artist <> '') and (Songs[I].Artist = Songs[Item.Song].Artist) then
           Cost := Cost + 40;
+        // not the answer of another of the songs: seen as wrong once, it would be ruled out there
+        for K := 0 to High(Result) do
+          if (K <> N) and (KeyOf(Result[K].Song) = KeyOf(I)) then
+            Cost := Cost + 100;
         Cost := Cost + Random * 12;
         if Cost < BestCost then
         begin

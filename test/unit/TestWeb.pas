@@ -31,6 +31,7 @@ type
       fStopAfter: int64;
       function Get(const Path: string; Limit: int64; out Status: integer; out Body: RawByteString;
         Progress: TWebProgress = nil; const Method: string = 'GET'; const Data: RawByteString = ''): boolean;
+      function Raw(const Parts: array of RawByteString): RawByteString;
       function StopEarly(Done, Total: int64): boolean;
     protected
       procedure SetUp; override;
@@ -42,7 +43,11 @@ type
       procedure ProgressMayStop;
       procedure CancelledClientsAskNothing;
       procedure LargeBodiesAreRefused;
+      procedure LongerBodiesThanSaid;
+      procedure RequestsInPieces;
+      procedure EndlessHeaders;
       procedure FilesAndTypes;
+      procedure PicturesByContent;
       procedure StopEndsOpenConnections;
       procedure ConnectionLimits;
       procedure UpdateCheckRules;
@@ -192,6 +197,101 @@ begin
   AssertTrue('no answer for a body over the limit', S <> 200);
   AssertTrue(Get('/echo', 1000, S, B, nil, 'POST', StringOfChar('y', 100)));
   AssertEquals(200, S);
+end;
+
+// sends the parts one after the other and returns the whole answer
+function TWebTest.Raw(const Parts: array of RawByteString): RawByteString;
+var
+  S: TInetSocket;
+  I, N: integer;
+  Buffer: array[0..1023] of AnsiChar;
+  Piece: RawByteString;
+begin
+  Result := '';
+  S := TInetSocket.Create('127.0.0.1', fServer.Port);
+  try
+    S.IOTimeout := 4000;
+    for I := 0 to High(Parts) do
+    begin
+      if I > 0 then
+        Sleep(50);
+      if S.Write(Parts[I][1], Length(Parts[I])) <= 0 then
+        Break;
+    end;
+    repeat
+      N := S.Read(Buffer, SizeOf(Buffer));
+      if N > 0 then
+      begin
+        SetString(Piece, PAnsiChar(@Buffer), N);
+        Result := Result + Piece;
+      end;
+    until N <= 0;
+  finally
+    S.Free;
+  end;
+end;
+
+// more was written into the memory than there was room for
+procedure TWebTest.LongerBodiesThanSaid;
+var
+  I, S: integer;
+  B: RawByteString;
+begin
+  for I := 1 to 50 do
+    Raw(['POST /echo HTTP/1.1'#13#10'Host: x'#13#10'Content-Length: 1'#13#10#13#10 + StringOfChar('A', 3900)]);
+  AssertTrue('still there', Get('/hello', 1000, S, B));
+  AssertEquals('hello', Trim(B));
+end;
+
+procedure TWebTest.RequestsInPieces;
+const
+  HEAD = 'POST /echo HTTP/1.1'#13#10'Host: x'#13#10'Content-Length: 5'#13#10;
+begin
+  AssertTrue('in one', Pos('POST::abcde', Raw([HEAD + #13#10'abcde'])) > 0);
+  AssertTrue('body later', Pos('POST::abcde', Raw([HEAD + #13#10, 'ab', 'cde'])) > 0);
+  AssertTrue('cut in the empty line', Pos('POST::abcde', Raw([HEAD + #13, #10'ab', 'cde'])) > 0);
+  AssertTrue('cut before it', Pos('POST::abcde', Raw([Copy(HEAD, 1, Length(HEAD) - 1), #10#13#10'abcde'])) > 0);
+end;
+
+procedure TWebTest.EndlessHeaders;
+var
+  S: integer;
+  B: RawByteString;
+begin
+  AssertEquals('no answer', 0, Pos('200', Raw(['GET /hello HTTP/1.1'#13#10'X: ' + StringOfChar('a', 20000) + #13#10#13#10])));
+  AssertTrue(Get('/hello', 1000, S, B));
+end;
+
+procedure TWebTest.PicturesByContent;
+var
+  Name: string;
+  F: TFileStream;
+
+  procedure Put(const S: RawByteString);
+  begin
+    F := TFileStream.Create(Name, fmCreate);
+    try
+      F.Write(S[1], Length(S));
+    finally
+      F.Free;
+    end;
+  end;
+
+begin
+  Name := SysUtils.GetTempFileName;
+  try
+    Put(#$FF#$D8#$FF#$E0'0123456789');
+    AssertTrue('a JPEG', IsPicture(Name));
+    Put(#$89'PNG'#13#10#26#10'0123456789');
+    AssertTrue('a PNG', IsPicture(Name));
+    Put('[Game]'#10'Players=1'#10);
+    AssertFalse('settings', IsPicture(Name));
+    Put('BM');
+    AssertFalse('too short', IsPicture(Name));
+  finally
+    SysUtils.DeleteFile(Name);
+  end;
+  AssertFalse('missing', IsPicture(Name));
 end;
 
 procedure TWebTest.FilesAndTypes;

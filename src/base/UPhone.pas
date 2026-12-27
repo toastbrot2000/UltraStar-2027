@@ -173,6 +173,7 @@ const
   HOST_SHOWN_MS = 120000;
   MAX_WISHES = 40;
   MAX_WISHES_EACH = 5;
+  MAX_WISHES_HOME = 20; // through the relay a whole Wi-Fi has one address
   WISH_GAP_MS = 3000;
   // connections: they are opened before anybody may ask for a key
   MAX_OPEN_EACH = 40;   // in CONNECT_WINDOW_MS
@@ -342,7 +343,14 @@ begin
     // the game keeps small copies, a tenth of the size: much faster on phones
     Small := SmallCover(Result.FileName);
     if Small <> '' then
-      Result.FileName := Small;
+      Result.FileName := Small
+    // a song may name any file of this computer as its cover
+    else if not IsPicture(Result.FileName) then
+    begin
+      Result.FileName := '';
+      Result.Code := 404;
+      Exit;
+    end;
     Result.Kind := KindOf(Result.FileName);
     Result.Cache := 86400;
     Exit;
@@ -1068,16 +1076,19 @@ end;
 // a wish for a song that somebody wished for already counts as a vote
 function TPhone.Wish(const Address: string; Song: integer; const Name, By: UTF8String): string;
 var
-  I, Mine: integer;
+  I, Mine, Home: integer;
   Last: QWord;
   W, Same: TWish;
+  Shared: boolean;
 begin
   if Companion.SongAt(Song) = nil then
     Exit('gone');
   for I := 0 to Companion.Queue.Count - 1 do
     if TQueued(Companion.Queue[I]).Song = Song then
       Exit('queued');
+  Shared := (Copy(Address, 1, 6) = 'relay ') and (By <> '');
   Mine := 0;
+  Home := 0;
   Last := 0;
   Same := nil;
   for I := 0 to Wishes.Count - 1 do
@@ -1085,7 +1096,9 @@ begin
     W := TWish(Wishes[I]);
     if W.Song = Song then
       Same := W;
-    if (W.Address = Address) or ((By <> '') and (Pos(',' + By + ',', W.Devices) > 0)) then
+    if W.Address = Address then
+      Inc(Home);
+    if ((W.Address = Address) and not Shared) or ((By <> '') and (Pos(',' + By + ',', W.Devices) > 0)) then
     begin
       Inc(Mine);
       Last := Max(Last, W.Time);
@@ -1107,7 +1120,7 @@ begin
   end;
   if Wishes.Count >= MAX_WISHES then
     Exit('full');
-  if Mine >= MAX_WISHES_EACH then
+  if (Mine >= MAX_WISHES_EACH) or (Home >= MAX_WISHES_HOME) then
     Exit('many');
   W := TWish.Create;
   Inc(fNextID);

@@ -46,6 +46,7 @@ type
       procedure SidesAreEven;
       procedure QuizTakesNoTurn;
       procedure FasterSideWins;
+      procedure NobodyGuessedNoStars;
       procedure TonesStayPleasant;
       procedure MelodyHasItsNotesOnly;
   end;
@@ -531,6 +532,36 @@ begin
       AssertEquals(IfThen(SideOf(X, I) = 0, 2, 1), X.Who[I].Stars);
     Res := R.Judge(X, [1000, 1000]);
     AssertEquals('a draw', -1, Res.Winner);
+  finally
+    R.Free;
+  end;
+end;
+
+// 0:0 gives nobody a star, a draw with points gives everybody one
+procedure TPartyQuizTest.NobodyGuessedNoStars;
+var
+  R: TPartyRules;
+  X: TRound;
+  Res: TRoundResult;
+  I: integer;
+begin
+  R := TPartyRules.Create;
+  try
+    R.Mics := 2;
+    Guests(R, 4);
+    R.Goal := GoalFor(4, 1);
+    R.Forced := Ord(rkQuiz);
+    X := R.Draw;
+    Res := R.Judge(X, [0, 0]);
+    AssertEquals(-1, Res.Winner);
+    AssertEquals(0, Res.Stars[0]);
+    AssertEquals(0, Res.Stars[1]);
+    R.Book(X, Res);
+    for I := 0 to X.Size - 1 do
+      AssertEquals(0, X.Who[I].Stars);
+    Res := R.Judge(X, [1000, 1000]);
+    AssertEquals(2, Res.Stars[0]);
+    AssertEquals(2, Res.Stars[1]);
   finally
     R.Free;
   end;

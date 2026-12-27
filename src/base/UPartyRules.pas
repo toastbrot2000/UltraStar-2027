@@ -1226,6 +1226,9 @@ begin
       Inc(Result.Stars[I], Ord(Result.Winner = I))
     else if (Points[I] > 0) and (Best - Near[I] < IfThen(IsRelay(R), 1, DRAW_POINTS)) then
       Inc(Result.Stars[I]);
+    // nobody guessed a single song: no star for just being there
+    if (R.Kind = rkQuiz) and (Best <= 0) then
+      Result.Stars[I] := 0;
     if R.Twice then
       Result.Stars[I] := 2 * Result.Stars[I];
   end;

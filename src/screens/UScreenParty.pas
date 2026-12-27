@@ -1765,6 +1765,8 @@ begin
   end
   else if (J.Winner < 0) and (R.Kind = rkFinal) then
     Title := Tr('UI_PT_DRAW_FINAL')
+  else if (R.Kind = rkQuiz) and (Max(J.Points[0], J.Points[1]) <= 0) then
+    Title := Tr('UI_PT_QUIZ_NONE')
   else if J.Winner < 0 then
     Title := Tr('UI_PT_DRAW')
   else if (R.Kind = rkSwap) or ((R.Kind = rkBoss) and (J.Winner = 1)) or ((R.Kind = rkQuiz) and (Pos(',', Names(J.Winner)) + Pos(' ', Names(J.Winner)) > 0) and (R.Size > 2)) then

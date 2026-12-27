@@ -64,9 +64,19 @@ type
       procedure FilmOfWholePassages;
   end;
 
+  // a microphone pulled out during a song
+  TMicTest = class(TTestCase)
+    published
+      procedure WindowsNumberIsNotTheKind;
+      procedure UnpluggedGoesQuietAndComesBack;
+      procedure TwoAlikeAreNotGuessedSilently;
+  end;
+
 implementation
 
 uses
+  Classes,
+  sdl2,
   UTime,
   TestWorld,
   UBeatTimer,
@@ -237,6 +247,33 @@ end;
 function TTestDevice.Stop(): boolean;
 begin
   Result := true;
+end;
+
+type
+  TPluggedDevice = class(TTestDevice)
+    public
+      Out_, Stopped: boolean; // unplugged; stopped until opened again, like SDL
+      Opened: integer;
+      function Start(): boolean; override;
+      function Lost: boolean; override;
+      function Reopen: boolean; override;
+  end;
+
+function TPluggedDevice.Start(): boolean;
+begin
+  Stopped := Out_;
+  Result := not Out_;
+end;
+
+function TPluggedDevice.Lost: boolean;
+begin
+  Result := Stopped;
+end;
+
+function TPluggedDevice.Reopen: boolean;
+begin
+  Inc(Opened);
+  Result := Start;
 end;
 
 // a voice with a few overtones, Tone 0 = C4
@@ -631,7 +668,100 @@ begin
   PlayersPlay := 1;
 end;
 
+procedure TMicTest.WindowsNumberIsNotTheKind;
+begin
+  AssertEquals('Mikrofon (USB Microphone)', MicKind('Mikrofon (2- USB Microphone)'));
+  AssertEquals('Mikrofon (USB Microphone)', MicKind('Mikrofon (USB Microphone)'));
+  AssertEquals('Mic (Headset)', MicKind('Mic (12- Headset)'));
+  AssertEquals('Line (2 mics)', MicKind('Line (2 mics)'));
+  AssertEquals('Microphone', MicKind('Microphone'));
+end;
+
+procedure TMicTest.UnpluggedGoesQuietAndComesBack;
+var
+  D: TPluggedDevice;
+  B: TCaptureBuffer;
+  Before: array of TAudioInputDevice;
+begin
+  Before := Copy(AudioInputProcessor.DeviceList);
+  B := TCaptureBuffer.Create;
+  D := TPluggedDevice.Create;
+  try
+    D.AudioFormat := TAudioFormatInfo.Create(1, RATE, asfS16);
+    SetLength(D.CaptureChannel, 1);
+    D.LinkCaptureBuffer(0, B);
+    AudioInputProcessor.DeviceList := [TAudioInputDevice(D)];
+    D.Start;
+    Voice(B, 0, 12000);
+
+    AudioInputProcessor.WatchMics;
+    AssertFalse('plugged in', D.WasLost);
+
+    D.Out_ := true;
+    D.Stopped := true;
+    AudioInputProcessor.LastTry := int64(SDL_GetTicks) - 5000;
+    AudioInputProcessor.WatchMics;
+    AssertTrue('seen', D.WasLost);
+    AssertTrue('the old tone is gone', B.MaxSampleVolume = 0);
+    AssertEquals('tried once', 1, D.Opened);
+    AudioInputProcessor.WatchMics;
+    AssertEquals('not again within a second', 1, D.Opened);
+
+    D.Out_ := false;
+    AudioInputProcessor.WatchMics;
+    AssertTrue('stays quiet until it is opened again', D.WasLost);
+    AudioInputProcessor.LastTry := int64(SDL_GetTicks) - 5000;
+    AudioInputProcessor.WatchMics;
+    AssertEquals('opened again', 2, D.Opened);
+    AssertFalse('back', D.WasLost);
+    AssertFalse(D.Stopped);
+  finally
+    AudioInputProcessor.DeviceList := Before;
+    D.Free;
+    B.Free;
+  end;
+end;
+
+procedure TMicTest.TwoAlikeAreNotGuessedSilently;
+var
+  Free_, Gone: TStringList;
+  Guess: boolean;
+begin
+  Free_ := TStringList.Create;
+  Gone := TStringList.Create;
+  try
+    // one came back on another port: sure
+    Free_.Add('Mic (3- USB)');
+    Gone.Add('Mic (2- USB)');
+    AssertEquals('Mic (3- USB)', PairAlike('Mic (2- USB)', Free_, Gone, Guess));
+    AssertFalse(Guess);
+
+    // both came back with new numbers: in order, and said so
+    Free_.Clear;
+    Gone.Clear;
+    Free_.Add('Mic (4- USB)');
+    Free_.Add('Mic (3- USB)');
+    Gone.Add('Mic (USB)');
+    Gone.Add('Mic (2- USB)');
+    AssertEquals('Mic (4- USB)', PairAlike('Mic (USB)', Free_, Gone, Guess));
+    AssertTrue(Guess);
+    AssertEquals('Mic (3- USB)', PairAlike('Mic (2- USB)', Free_, Gone, Guess));
+    AssertTrue(Guess);
+
+    // only one of two is back yet: wait for the other
+    Free_.Delete(0);
+    AssertEquals('', PairAlike('Mic (USB)', Free_, Gone, Guess));
+
+    // nothing new
+    Free_.Clear;
+    AssertEquals('', PairAlike('Mic (USB)', Free_, Gone, Guess));
+  finally
+    Free_.Free;
+    Gone.Free;
+  end;
+end;
+
 initialization
-  RegisterTests([TSongFileTest, TPulseTest, TSingingTest]);
+  RegisterTests([TSongFileTest, TPulseTest, TSingingTest, TMicTest]);
 
 end.

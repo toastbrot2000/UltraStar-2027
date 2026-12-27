@@ -19,6 +19,7 @@ uses
   TestPartyRules,
   TestPartyQuiz,
   TestPartyHold,
+  TestPartyTitles,
   TestSongs,
   TestData,
   TestQueue,

@@ -144,6 +144,13 @@ type
     PickedAt: integer;   // when they had chosen before
   end;
 
+  // a round that counted, for the titles at the end
+  TBooked = record
+    Round: TRound;
+    Res: TRoundResult;
+  end;
+  TBookedList = array of TBooked;
+
   TPartyRules = class
     private
       fMet: array of record
@@ -196,6 +203,7 @@ type
       Champion: TGuest;  // won the final
       QuizReady: boolean; // there are enough known songs for guess the song, see PickQuiz
       TryQuiz: boolean;   // once, to try it: guess the song as the second round (see TParty.Start)
+      History: TBookedList; // every round that counted, in order
       constructor Create;
       destructor Destroy; override;
       procedure Clear;
@@ -539,6 +547,7 @@ begin
   fQuizAt := -1;
   TryQuiz := false;
   Played := 0;
+  History := nil;
 end;
 
 function TPartyRules.Add(const Name: UTF8String; Tag: pointer): TGuest;
@@ -1276,6 +1285,9 @@ begin
     fTwist := R.Twist;
   Inc(Played);
   fQuizDone := fQuizDone or (R.Kind = rkQuiz);
+  SetLength(History, Length(History) + 1);
+  History[High(History)].Round := R;
+  History[High(History)].Res := Res;
   fBefore := R.Kind;
   Closed := Closed or R.Last;
   for I := 0 to High(fLast) do
@@ -1331,6 +1343,7 @@ begin
   Dec(Played);
   if fUndo.Round.Kind = rkQuiz then
     fQuizDone := false;
+  SetLength(History, Max(0, Length(History) - 1));
   fBefore := fUndo.Before;
   Closed := fUndo.Closed;
   fLast := fUndo.Last;

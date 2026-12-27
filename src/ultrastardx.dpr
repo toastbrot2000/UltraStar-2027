@@ -150,6 +150,7 @@ uses
   UPartyQuiz        in 'base\UPartyQuiz.pas',
   UPartyScores      in 'base\UPartyScores.pas',
   URanks            in 'base\URanks.pas',
+  UPartyTitles      in 'base\UPartyTitles.pas',
   USinging          in 'base\USinging.pas',
 
   //------------------------------

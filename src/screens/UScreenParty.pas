@@ -39,6 +39,7 @@ uses
   UCommon,
   UParty,
   UPartyRules,
+  UPartyTitles,
   UProfiles,
   USong,
   UUIScreen;
@@ -1803,11 +1804,21 @@ begin
   DrawHints;
 end;
 
+function TitleText(const T: TTitle): UTF8String;
+begin
+  case T.Kind of
+    tkStreak: Result := Format(Tr('UI_PT_TITLE_STREAK'), [T.Value]);
+    tkRising: Result := Format(Tr('UI_PT_TITLE_RISING'), [Thousands(T.Value)]);
+    else      Result := Format(Tr('UI_PT_TITLE_BEST_SONG'), [Thousands(T.Value)]);
+  end;
+end;
+
 procedure TScreenParty.DrawPodium;
 var
   List: TGuests;
-  I, N: integer;
-  X, Y, W, H, A, NameW, Won, Size: single;
+  Titles: TTitles;
+  I, K, N: integer;
+  X, Y, W, H, A, B, NameW, Won, Size: single;
   P: TProfile;
   Won_: TGuests;
   Text: UTF8String;
@@ -1816,6 +1827,7 @@ begin
   if Length(List) = 0 then
     Exit;
   Won_ := Party.Rules.Winners;
+  Titles := PartyTitles(Party.Rules);
   P := TProfile(List[0].Tag);
   Box(-2, -2, UIW + 4, UIH + 4, 0, P.Col);
 
@@ -1862,18 +1874,34 @@ begin
     Box(X, Y, W, H - 10, 20, Black, A);
     TextMid(IntToStr(Party.Rules.PlaceOf(List, I)), X + 44, Y + H / 2 - 5, 36, wtBlack, White, A, alCenter);
     Portrait(P.Texture, FaceName(P.Name), X + 86, Y + 8, H - 26, P.Col, A);
-    if (List[I] = Party.Rules.Champion) and (H > 90) then
+    // won the final, a title of the evening: a line below the name
+    Text := '';
+    if List[I] = Party.Rules.Champion then
+      Text := Tr('UI_PT_WON_FINAL');
+    K := UPartyTitles.TitleOf(Titles, List[I]);
+    if K >= 0 then
+    begin
+      if Text <> '' then
+        Text := Text + '  ·  ';
+      Text := Text + TitleText(Titles[K]);
+    end;
+    // the titles come a moment after the rows
+    if K >= 0 then
+      B := A * EaseOut(Phase(1400 + K * 500, 400))
+    else
+      B := A;
+    if (Text <> '') and (H > 90) then
     begin
       TextMid(FitText(List[I].Name, NameW, 36, wtBold), X + 100 + H, Y + 27, 36, wtBold, White, A);
-      TextMid(FitText(Tr('UI_PT_WON_FINAL'), NameW, 26, wtLabel), X + 100 + H, Y + 64, 26, wtLabel, White, A);
+      TextMid(FitText(Text, NameW, 26, wtLabel), X + 100 + H, Y + 64, 26, wtLabel, White, B);
     end
-    else if List[I] = Party.Rules.Champion then
+    else if Text <> '' then
     begin
       // low rows: beside the name, if there is room
       TextMid(FitText(List[I].Name, NameW, 36, wtBold), X + 100 + H, Y + H / 2 - 5, 36, wtBold, White, A);
       Won := TextW(List[I].Name, 36, wtBold) + 20;
-      if Won + TextW(Tr('UI_PT_WON_FINAL'), 26) <= NameW then
-        TextMid(Tr('UI_PT_WON_FINAL'), X + 100 + H + Won, Y + H / 2 - 4, 26, wtLabel, White, A);
+      if Won + TextW(Text, 26) <= NameW then
+        TextMid(Text, X + 100 + H + Won, Y + H / 2 - 4, 26, wtLabel, White, B);
     end
     else
       TextMid(FitText(List[I].Name, NameW, 36, wtBold), X + 100 + H, Y + H / 2 - 5, 36, wtBold, White, A);

@@ -5,8 +5,8 @@ MAINICON                ICON         "..\\icons\\ultrastardx.ico"
 
 // what Windows shows in the properties; the version is FORK_VERSION, installer/wizard/build.sh checks that
 1 VERSIONINFO
-FILEVERSION 1,0,1,0
-PRODUCTVERSION 1,0,1,0
+FILEVERSION 1,0,2,0
+PRODUCTVERSION 1,0,2,0
 FILEOS 0x40004L
 FILETYPE 0x1L
 BEGIN
@@ -19,8 +19,8 @@ BEGIN
       VALUE "CompanyName", "UltraStar 2027 (unofficial fork)"
       VALUE "LegalCopyright", "UltraStar Deluxe authors and contributors, GPL-2.0-or-later"
       VALUE "OriginalFilename", "ultrastardx.exe"
-      VALUE "FileVersion", "1.0.1"
-      VALUE "ProductVersion", "1.0.1"
+      VALUE "FileVersion", "1.0.2"
+      VALUE "ProductVersion", "1.0.2"
     END
   END
   BLOCK "VarFileInfo"

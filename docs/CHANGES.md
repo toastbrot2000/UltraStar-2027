@@ -50,3 +50,11 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 - Phones in a party: the host steers all party screens with the arrows and OK, and pauses or skips the intro of a party song. Ending a party song stays at the game. Guests' wishes wait on the wish list until the party is over, the phone says so.
 - Party with few songs: once all songs were sung, the one sung last is not offered again in the next round. With the three free songs of the setup two are offered then, never the same song twice in a row.
 - Builds on Linux. GitHub builds every change to main on Ubuntu 24.04, runs the unit tests and starts the game once without a window. Texts like license.txt in song folders are no longer read as songs.
+
+## Fixed in 1.0.2 (27 December 2026)
+- Phones: the page server stays up when broken or unusual requests reach it from the network. Before, such a request could end the game.
+- Phones: covers are only sent from picture files.
+- Phones: through the relay, every phone has its own wish limit, and a home network as a whole has a larger one. Before, all guests in one Wi-Fi shared five wishes.
+- Scores: while another program is busy with the score file, the lists stay empty for a moment and saving waits up to two seconds, instead of ending the game. When the score file cannot be opened at all, the game says why instead of closing without a word.
+- Songs with an impossible BPM are left out instead of freezing the game.
+- Playlists keep songs whose artist has a colon or begins with #.

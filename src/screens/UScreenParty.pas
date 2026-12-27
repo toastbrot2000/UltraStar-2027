@@ -37,6 +37,7 @@ interface
 uses
   Classes,
   UCommon,
+  UMenu,
   UParty,
   UPartyRules,
   UProfiles,
@@ -69,6 +70,7 @@ type
       fListening: boolean;   // the microphones are open, only while it is shown who gets which one
       fHeard: array[0..1] of cardinal;
       fLevel: array[0..1] of single;
+      fTold, fToldInfo: UTF8String; // what the picture says in big letters, to be read aloud
       procedure Listen(On_: boolean);
       function People: integer;
       function Person(I: integer): TProfile;
@@ -108,6 +110,7 @@ type
       procedure Hovered(ID: integer); override;
       procedure Wheel(Dir: integer); override;
       procedure Answered(Tag: integer); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -121,6 +124,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   UPopup,
   sdl2,
   Math,
@@ -665,6 +669,183 @@ begin
     Key(Sides[Dir < 0]);
 end;
 
+// ---------------------------------------------------------------- read aloud
+
+function StarsText(N: integer): UTF8String;
+begin
+  if N = 1 then
+    Result := Tr('ACC_STAR')
+  else
+    Result := Format(Tr('ACC_STARS'), [N]);
+end;
+
+// "1, Anna, 3 stars. 2, Ben, 2 stars"
+function RankingText: UTF8String;
+var
+  List: TGuests;
+  I: integer;
+  Text: UTF8String;
+begin
+  Result := '';
+  List := Party.Rules.Ranking;
+  for I := 0 to High(List) do
+  begin
+    Text := IntToStr(Party.Rules.PlaceOf(List, I)) + ', ' + List[I].Name + ', ' + StarsText(List[I].Stars);
+    if List[I] = Party.Rules.Champion then
+      AccAppend(Text, Tr('UI_PT_WON_FINAL'), ', ');
+    AccAppend(Result, Text);
+  end;
+end;
+
+// everybody on one side
+function SideText(const R: TRound; Side: integer): UTF8String;
+var
+  I: integer;
+begin
+  Result := '';
+  if R.Kind = rkSwap then
+    Exit(Format(Tr('UI_PT_AND'), [R.Who[Side].Name, R.Who[Side + 2].Name]));
+  for I := 0 to R.Size - 1 do
+    if SideOf(R, I) = Side then
+      AccAppend(Result, R.Who[I].Name, ', ');
+end;
+
+procedure TScreenParty.Say(var S: TSpoken);
+var
+  R: TRound;
+  J: TRoundResult;
+  I: integer;
+  P: TProfile;
+  Text: UTF8String;
+begin
+  if not Party.Running or fPeople then
+  begin
+    if fPeople then
+      S.More := Tr('UI_PT_PEOPLE_INFO')
+    else
+    begin
+      Text := '';
+      for I := 0 to fPicked.Count - 1 do
+      begin
+        P := Profiles.ByID(PtrInt(fPicked[I]));
+        if Assigned(P) then
+          AccAppend(Text, P.Name, ', ');
+      end;
+      if Text <> '' then
+        S.More := Tr('ACC_IN') + ': ' + Text;
+      if fRow <> ROW_START then
+        AccAppend(S.More, fToldInfo);
+    end;
+    if fRow <> ROW_PEOPLE then
+    begin
+      S.Focus := fTold;
+      if fRow = ROW_START then
+        AccAppend(S.Focus, fToldInfo);
+      Exit;
+    end;
+    P := Person(fSel);
+    if P = nil then
+      Text := Tr('UI_NEW_PLAYER')
+    else
+    begin
+      Text := P.Name;
+      if IsHere(P) then
+        AccAppend(Text, Tr('ACC_IN'), ', ')
+      else
+        AccAppend(Text, Tr('ACC_OUT'), ', ');
+    end;
+    S.Focus := AccNth(Text, fSel + 1, People);
+    Exit;
+  end;
+
+  R := Party.Round;
+  case Party.Stage of
+    stEvent:
+      begin
+        S.Place := fTold;
+        // not before everybody else sees it
+        if (Party.Event.Kind = evDouble) or (Phase(0, EventTime) = 1) then
+        begin
+          S.Focus := fToldInfo;
+          S.More := RankingText;
+        end;
+      end;
+
+    stCard:
+      begin
+        S.Place := fTold;
+        S.Part := KindName(R.Kind);
+        AccAppend(S.Part, KindRule(R, Party.OneMic));
+        for I := 0 to SidesOf(R) - 1 do
+        begin
+          Text := SideText(R, I);
+          if R.Kind = rkFinal then
+            AccAppend(Text, StarsText(R.Who[I].Stars), ', ');
+          if not IsRelay(R) and not Party.OneMic then
+            Text := Format(Tr('HUD_MIC'), [I + 1]) + ': ' + Text;
+          AccAppend(S.Focus, Text);
+        end;
+        if IsRelay(R) and (R.Kind <> rkFinal) then
+          AccAppend(S.Focus, Format(Tr('UI_PT_STARTS'), [R.Who[0].Name]));
+        if R.Helper >= 0 then
+          AccAppend(S.Focus, Format(Tr('UI_PT_HELPS'), [R.Who[R.Helper].Name]));
+        if fListening and not IsRelay(R) then
+          for I := 0 to 1 do
+            if SDL_GetTicks - fHeard[I] > 5000 then
+              AccAppend(S.More, Format(Tr('HUD_MIC_SILENT'), [I + 1]));
+        AccAppend(S.More, RankingText);
+      end;
+
+    stSongs:
+      begin
+        S.Place := Format(Tr('UI_PT_CHOOSES'), [Party.Rules.Chooser(R).Name]);
+        S.More := KindName(R.Kind);
+        AccAppend(S.More, KindRule(R, Party.OneMic));
+        if fSong > High(Party.Offer) then
+          Exit;
+        if R.Kind = rkMystery then
+          Text := Tr('ACC_HIDDEN')
+        else
+          Text := AccBy(TitleOf(Party.SongOf(fSong)), Party.SongOf(fSong).Artist);
+        S.Focus := AccNth(Text, fSong + 1, Length(Party.Offer));
+      end;
+
+    stOther:
+      begin
+        S.Place := fTold;
+        S.Focus := fToldInfo;
+      end;
+
+    stResult:
+      begin
+        // the points count up first
+        if Phase(COUNT_TIME + 300, 1) < 1 then
+          Exit;
+        J := Party.Outcome;
+        S.Place := KindName(R.Kind);
+        S.Part := fTold;
+        if R.Kind = rkTogether then
+          S.Focus := Format(Tr('UI_PT_SUM'), [IntToStr(J.Points[0] + J.Points[1]), Format(Tr('ACC_POINTS'), [R.Target])]);
+        for I := 0 to SidesOf(R) - 1 do
+        begin
+          Text := SideText(R, I) + ': ' + Format(Tr('ACC_POINTS'), [J.Points[I]]);
+          if (R.Helper >= 0) and (SideOf(R, R.Helper) = I) and (R.Kind <> rkSwap) then
+            AccAppend(Text, Tr('UI_PT_HELPED'), ', ')
+          else if (R.Kind <> rkFinal) and (J.Stars[I] > 0) then
+            AccAppend(Text, StarsText(J.Stars[I]), ', ');
+          AccAppend(S.Focus, Text);
+        end;
+        S.More := RankingText;
+      end;
+
+    stPodium:
+      begin
+        S.Place := fTold;
+        S.Focus := RankingText;
+      end;
+  end;
+end;
+
 // ---------------------------------------------------------------- drawing
 
 procedure TScreenParty.Footer(Y: single);
@@ -758,6 +939,8 @@ var
     S: UTF8String;
   begin
     Back_(N, 1, Ink);
+    if fRow = N then
+      fTold := Name + ': ' + Value;
     MidY := Y + ROW_H / 2 - 4;
     TextMid(Name, UIEdge + 32, MidY, 32, wtLabel, Ink);
     S := FitText(Value, W - 460, 34, wtBold);
@@ -796,6 +979,9 @@ begin
   Text := Trouble;
   Can := Text = '';
   Back_(ROW_START, IfThen(Can, 1, 0.3), Ink);
+  fToldInfo := Text;
+  if fRow = ROW_START then
+    fTold := Tr('UI_PT_START');
   if Can then
     TextMid(Tr('UI_PT_START'), UIW / 2, Y + ROW_H / 2 - 4, 38, wtBlack, Ink, 1, alCenter)
   else
@@ -1045,9 +1231,11 @@ begin
     S := Tr('UI_PT_LAST')
   else if R.Last then
     S := Tr('UI_PT_LAST_ROUND');
+  fTold := S;
   if R.Twice then
   begin
     S := S + ':  ' + Tr('UI_PT_EV_DOUBLE');
+    fTold := S;
     W := TextW(S, 38, wtBold);
     Star(UIW / 2 - W / 2 - 34, 64, 44, RGB(GOLD), 1);
     Star(UIW / 2 + W / 2 + 34, 64, 44, RGB(GOLD), 1);
@@ -1185,6 +1373,8 @@ begin
   A := EaseOut(Phase(0, 320));
   TextMid(Tr('UI_PT_OPENING'), UIW / 2, 156 + 24 * (1 - A), 150, wtBlack, White, A, alCenter);
   S := KindRule(Party.Round, Party.OneMic);
+  fTold := Tr('UI_PT_OPENING');
+  fToldInfo := KindName(Party.Round.Kind) + '. ' + S;
   Size := 60;
   while (Size > 40) and (TextW(S, Size, wtBlack) > UIW - 2 * UIEdge) do
     Size := Size - 2;
@@ -1314,6 +1504,8 @@ begin
         A := EaseOut(Phase(STEAL_TIME, 260));
       end;
   end;
+  fTold := Tr(TITLES[E.Kind]);
+  fToldInfo := S;
   Size := 60;
   while (Size > 40) and (TextW(S, Size, wtBlack) > UIW - 2 * UIEdge) do
     Size := Size - 2;
@@ -1414,6 +1606,8 @@ begin
     Info := Format(Tr('UI_PT_NOW_TEAM'), [Thousands(R.Target - Party.FirstPoints)])
   else
     Info := Format(Tr('UI_PT_NOW_INFO'), [R.Who[0].Name, Thousands(Party.FirstPoints)]);
+  fTold := Format(Tr('UI_PT_NOW'), [Name]);
+  fToldInfo := Info;
   Paragraph(Info, UIW * 0.42, 540, UIW * 0.55 - UIEdge, 42, 58, wtLabel, Ink);
   Footer(968);
   Hint(Tr('HUD_ENTER'), Tr('UI_SING'), SDLK_RETURN);
@@ -1635,6 +1829,7 @@ begin
     Title := Format(Tr('UI_PT_THEY_WIN'), [Names(J.Winner)])
   else
     Title := Format(Tr('UI_PT_WINS'), [Names(J.Winner)]);
+  fTold := Title;
   Box(-2, -2, UIW + 4, 222, 0, Black);
   TextMid(KindName(R.Kind), UIEdge, 56, 36, wtLabel, White);
   if R.Twice then
@@ -1690,6 +1885,7 @@ begin
     Text := Format(Tr('UI_PT_CHAMPIONS'), [Format(Tr('UI_PT_AND'), [Won_[0].Name, Won_[1].Name])])
   else if Length(Won_) > 2 then
     Text := Format(Tr('UI_PT_CHAMPIONS_MANY'), [Length(Won_)]);
+  fTold := Text;
   Size := 110;
   while (Size > 70) and (TextW(Text, Size, wtBlack) > UIW - 2 * UIEdge) do
     Size := Size - 4;
@@ -1754,6 +1950,8 @@ end;
 
 procedure TScreenParty.Paint;
 begin
+  fTold := '';
+  fToldInfo := '';
   // a broken song may have left the offer
   fSong := EnsureRange(fSong, 0, Max(0, High(Party.Offer)));
   if WantsPreview and (Display.NextScreen = nil) then

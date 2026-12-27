@@ -98,6 +98,7 @@ type
       fView: TPauseView;
       fResume: boolean; // sing on after the key list
       fMenuSel: integer;
+      fNotice: UTF8String; // what the party has just announced
       fGrow: array[0..6] of single;
 
       function Duo: boolean;
@@ -148,7 +149,7 @@ type
       // keys while paused, true = used
       function ParseKey(Key: cardinal): boolean;
       function ParseMouse(X, Y: real; Click: boolean): boolean;
-      procedure Describe(var S: TSpoken); // the pause menu, for a screen reader
+      procedure Describe(var S: TSpoken); // the pause menu and what the party announces, for a screen reader
       property Focus: TRGB read fFocus;
       property SongColor: TRGB read fSongCol;
   end;
@@ -583,6 +584,7 @@ var
 begin
   Last := fNow;
   fNow := SDL_GetTicks;
+  fNotice := '';
   if Party.Running then
     Party.Tick(LyricsState.GetCurrentTime());
   fStep := Min(0.1, (fNow - Last) / 1000);
@@ -1386,6 +1388,7 @@ var
   var
     Wide, X, Size: single;
   begin
+    fNotice := Title;
     X := IfThen(Assigned(Face), 112, 0);
     Size := Min(60, 60 * (UIW - 2 * UIEdge - 96 - X) / Max(1, TextW(Title, 60, wtBlack)));
     Wide := TextW(Title, Size, wtBlack) + 96 + X;
@@ -1407,6 +1410,7 @@ begin
     Face := Party.FaceOf(Party.RaceWinner);
     Portrait(Face.Texture, FaceName(Face.Name), UIW / 2 - 170, 250, 340, ColorOf(Party.RaceWinner));
     Text := Format(Tr('UI_PT_RACE_WON'), [ScreenSing.PlayerNames[Party.RaceWinner + 1]]);
+    fNotice := Text;
     W := Min(120, 120 * (UIW - 2 * UIEdge) / Max(1, TextW(Text, 120, wtBlack)));
     TextMid(Text, UIW / 2, 720, W, wtBlack, White, 1, alCenter);
     Exit;
@@ -1478,6 +1482,7 @@ begin
       else
         Face := Party.NextFace;
       Banner(Format(Tr('UI_PT_HAND_OVER'), [Text, Max(1, Ceil(Left))]), Face, RGB(GOLDEN), EaseOut((5 - Left) * 4));
+      fNotice := Format(Tr('UI_PT_HAND_OVER'), [Text, 5]); // said once, not for every second
       Exit;
     end;
   end;
@@ -1612,6 +1617,11 @@ end;
 
 procedure TSingHud.Describe(var S: TSpoken);
 begin
+  if not ScreenSing.Paused then
+  begin
+    S.Note := fNotice;
+    Exit;
+  end;
   if fView = pvKeys then
   begin
     S.Place := Tr('HUD_KEYS');

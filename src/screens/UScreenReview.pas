@@ -39,6 +39,7 @@ interface
 uses
   Classes,
   UCommon,
+  UMenu,
   UIni,
   UMusic,
   URenderer,
@@ -113,6 +114,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
     public
       constructor Create; override;
@@ -124,6 +126,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -143,6 +146,7 @@ const
   LANE_H = 300;
   NOTE_H = 44;
   STAR_GOLD: cardinal = $ffd44a;
+  NAMES: array[TClipKind] of string = ('UI_RV_BEST', 'UI_RV_PERFECT', 'UI_RV_GOLD', 'UI_RV_GOOD', 'UI_RV_WEAK');
 
 // ---------------------------------------------------------------- the decks
 
@@ -518,8 +522,6 @@ end;
 
 // who, and what there is to see
 procedure TScreenReview.DrawWho;
-const
-  NAMES: array[TClipKind] of string = ('UI_RV_BEST', 'UI_RV_PERFECT', 'UI_RV_GOLD', 'UI_RV_GOOD', 'UI_RV_WEAK');
 var
   X, W: single;
   Text: UTF8String;
@@ -752,6 +754,28 @@ begin
     DrawWords;
   end;
   UIAlpha := 1;
+end;
+
+// who, and what there is to hear; not the words, they would talk over the singing
+procedure TScreenReview.Say(var S: TSpoken);
+var
+  Clip: TClip;
+  Text: UTF8String;
+begin
+  S.Place := Tr('UI_REVIEW');
+  S.Part := AccBy(TitleOf(fSong), fSong.Artist);
+  if fPaused then
+    S.Note := Tr('ACC_PAUSED');
+  if Review.Clips = nil then
+    Exit;
+  if fDecks[fCur].Loaded then
+    Clip := fDecks[fCur].Clip
+  else
+    Clip := Review.Clips[fAt];
+  Text := Player[Clip.Player].Name;
+  AccAppend(Text, Tr(NAMES[Clip.Kind]), ', ');
+  AccAppend(Text, Format(Tr('UI_RV_SHARE'), [Round(Review.ShareOf(Clip.Player, Clip.Start, Clip.Stop) * 100)]), ', ');
+  S.Focus := AccNth(Text, fAt + 1, Length(Review.Clips));
 end;
 
 procedure TScreenReview.Paint;

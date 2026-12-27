@@ -18,10 +18,12 @@ For speech and Braille through NVDA, put the 64-bit `nvdaControllerClient.dll` n
 
 ## What is read
 
-The main menu, the song list with search and playlists, who sings on which microphone, new players, the pause menu, the results, the high scores, the settings, the list of keys and all questions and messages. Nothing is said while somebody sings.
+Every screen: the main menu, the song list with search and playlists, who sings on which microphone, new players, the pause menu, the results, the high scores, the statistics, the party from choosing the people to the winner, "Up next", the settings, the list of keys and all questions and messages. In long lists, scrolling reads only the rows that are new.
 
-Party, statistics, the review after a song, "Up next" and the page about the game only say their name and their keys.
+In the review after a song the game says for each passage who sang it, what kind of moment it is and how much was hit. It does not read the words, they would talk over the singing.
+
+Nothing is said while somebody sings, with one exception: a party makes short announcements, for example five seconds before the microphone goes to somebody else, when the original voice disappears or when a race is won. The words of the songs are never spoken.
 
 ## Count-in
 
-After an intro or a break of at least six seconds, four clicks in the rhythm of the song lead to the next note. The fourth is higher, the singing starts one beat after it. They only sound while the game speaks.
+After an intro or a break of at least six seconds, four clicks in the rhythm of the song lead to the next note. A round of a party and a song in a medley, which begin in the middle of a song, are always counted in. The fourth is higher, the singing starts one beat after it. They only sound while the game speaks.

@@ -23,6 +23,7 @@ interface
 
 uses
   UDataBase,
+  UMenu,
   UProfiles,
   UJoystick,
   UUIScreen;
@@ -40,6 +41,7 @@ type
       fTab: TStatType;
       fReversed: boolean;
       fFirst, fTotal: integer;
+      fOld: integer; // where the list was before the last scrolling, -1 = it is new
       fRows: array of TStatRow; // the visible ones
       fSummary: UTF8String;
       procedure Load;
@@ -50,6 +52,7 @@ type
       procedure Key(K: cardinal); override;
       procedure Clicked(ID: integer); override;
       procedure Wheel(Dir: integer); override;
+      procedure Say(var S: TSpoken); override;
     public
       constructor Create; override;
       procedure OnShow; override;
@@ -58,6 +61,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Classes,
   Math,
@@ -85,6 +89,7 @@ begin
   fSummary := Format(Tr('UI_STAT_SUMMARY'), [Songs.SongList.Count,
     integer(DataBase.GetTotalEntrys(stBestScores)), integer(DataBase.GetTotalEntrys(stBestSingers))]);
   fFirst := 0;
+  fOld := -1;
   Load;
 end;
 
@@ -150,6 +155,7 @@ begin
   New := Max(0, Min(fFirst + N, fTotal - ROWS));
   if New = fFirst then
     Exit;
+  fOld := fFirst;
   fFirst := New;
   Load;
 end;
@@ -158,6 +164,7 @@ procedure TScreenStatMain.Choose(Tab: integer);
 begin
   fTab := TStatType((Tab + Length(Tabs)) mod Length(Tabs));
   fFirst := 0;
+  fOld := -1;
   fReversed := false;
   AudioPlayback.PlaySound(SoundLib.Option);
   Load;
@@ -183,6 +190,7 @@ begin
       begin
         fReversed := not fReversed;
         fFirst := 0;
+        fOld := -1;
         Load;
       end;
     SDLK_ESCAPE, SDLK_BACKSPACE, SDLK_RETURN: FadeTo(@ScreenMain, SoundLib.Back);
@@ -202,6 +210,54 @@ end;
 procedure TScreenStatMain.Wheel(Dir: integer);
 begin
   Scroll(Dir);
+end;
+
+procedure TScreenStatMain.Say(var S: TSpoken);
+var
+  First, Last, I: integer;
+
+  function Row(I: integer): UTF8String;
+  begin
+    if fReversed then
+      Result := IntToStr(fTotal - fFirst - I)
+    else
+      Result := IntToStr(fFirst + I + 1);
+    AccAppend(Result, fRows[I].Name, ', ');
+    AccAppend(Result, fRows[I].Second, ', ');
+    case fTab of
+      stBestScores:
+        begin
+          AccAppend(Result, Format(Tr('ACC_POINTS'), [fRows[I].Value]), ', ');
+          if fRows[I].Level >= 0 then
+            AccAppend(Result, Tr(LevelNames[fRows[I].Level]), ', ');
+          AccAppend(Result, fRows[I].Date, ', ');
+        end;
+      stBestSingers:
+        AccAppend(Result, Format(Tr('UI_STAT_AVERAGE'), [Format(Tr('ACC_POINTS'), [fRows[I].Value])]), ', ');
+      else
+        if fRows[I].Value = 1 then
+          AccAppend(Result, Tr('UI_STAT_ONCE'), ', ')
+        else
+          AccAppend(Result, Format(Tr('UI_STAT_TIMES'), [fRows[I].Value]), ', ');
+    end;
+  end;
+
+begin
+  S.Place := Tr('UI_STATS');
+  S.Part := AccNth(Tr(Tabs[fTab]), Ord(fTab) + 1, Length(Tabs));
+  if fReversed then
+    AccAppend(S.Part, Tr('UI_STAT_REVERSE'), ', ');
+  if Length(fRows) = 0 then
+    S.Focus := Tr('UI_EMPTY');
+  AccFresh(fOld, fFirst, ROWS, fTotal, First, Last);
+  for I := 0 to High(fRows) do
+    if (fFirst + I >= First) and (fFirst + I <= Last) then
+      AccAppend(S.Focus, Row(I));
+  // the rows that were read before
+  if (fOld >= 0) then
+    for I := 0 to High(fRows) do
+      AccAppend(S.More, Row(I));
+  AccAppend(S.More, fSummary);
 end;
 
 procedure TScreenStatMain.Paint;

@@ -34,6 +34,7 @@ interface
 {$I switches.inc}
 
 uses
+  UMenu,
   UUIScreen;
 
 type
@@ -41,6 +42,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
     public
       constructor Create; override;
   end;
@@ -48,6 +50,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   UCanvas,
   UConfig,
@@ -71,6 +74,13 @@ procedure TScreenAbout.Key(K: cardinal);
 begin
   if (K = SDLK_ESCAPE) or (K = SDLK_BACKSPACE) or (K = SDLK_RETURN) then
     FadeTo(@ScreenSettings, SoundLib.Back);
+end;
+
+procedure TScreenAbout.Say(var S: TSpoken);
+begin
+  S.Focus := Tr('UI_ABOUT_1');
+  AccAppend(S.Focus, Tr('UI_ABOUT_2'));
+  S.More := Tr('UI_ABOUT_TEAM') + ': ' + TEAM;
 end;
 
 procedure TScreenAbout.Paint;

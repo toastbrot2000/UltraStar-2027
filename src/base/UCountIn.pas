@@ -50,8 +50,10 @@ type
 // time between two clicks: the beat of the song, or half or twice of it
 function CountBeat(BPM: real): real;
 // When singing begins again after a gap of at least COUNT_GAP; -1 = nothing to
-// count. Parts = the voices that are sung, bit 0 is the first one
-function NextEntry(Song: TSong; Parts: cardinal; Now: real): real;
+// count. Parts = the voices that are sung, bit 0 is the first one.
+// First and Last are the beats of the part that is sung in a party or a medley;
+// its beginning is always counted in
+function NextEntry(Song: TSong; Parts: cardinal; Now: real; First: integer = -MaxInt; Last: integer = MaxInt): real;
 
 // once per frame while somebody sings
 procedure CountInTick;
@@ -67,7 +69,8 @@ uses
   ULog,
   UMusic,
   UNote,
-  UPathUtils;
+  UPathUtils,
+  USinging;
 
 var
   Count: TCountIn;
@@ -111,14 +114,16 @@ begin
     Result := Result / 2;
 end;
 
-function NextEntry(Song: TSong; Parts: cardinal; Now: real): real;
+function NextEntry(Song: TSong; Parts: cardinal; Now: real; First: integer; Last: integer): real;
 var
   T, L, N: integer;
-  Time, Last: real;
+  Time, Before: real;
   Found: boolean;
 begin
   Result := -1;
-  Last := 0; // the beginning of the song
+  Before := 0; // the beginning of the song
+  if First > -MaxInt then
+    Before := -COUNT_GAP;
   for T := 0 to High(Song.Tracks) do
   begin
     if (T > 31) or (Parts and (cardinal(1) shl T) = 0) then
@@ -129,6 +134,8 @@ begin
       for N := 0 to High(Song.Tracks[T].Lines[L].Notes) do
         with Song.Tracks[T].Lines[L].Notes[N] do
         begin
+          if (StartBeat < First) or (StartBeat >= Last) then
+            Continue;
           Time := GetTimeFromBeat(StartBeat, Song);
           if Time > Now then
           begin
@@ -137,13 +144,13 @@ begin
             Found := true;
             Break;
           end;
-          Last := Max(Last, GetTimeFromBeat(StartBeat + Duration, Song));
+          Before := Max(Before, GetTimeFromBeat(StartBeat + Duration, Song));
         end;
       if Found then
         Break;
     end;
   end;
-  if (Result >= 0) and (Result - Last < COUNT_GAP) then
+  if (Result >= 0) and (Result - Before < COUNT_GAP) then
     Result := -1;
 end;
 
@@ -159,7 +166,7 @@ procedure CountInTick;
 var
   I, N: integer;
   Parts: cardinal;
-  Now: real;
+  Now, Entry: real;
   Sound: TSoundEffect;
 begin
   if CurrentSong = nil then
@@ -176,7 +183,11 @@ begin
   // A sound that starts now goes the same way as the music, so it needs the
   // time of the music.
   Now := LyricsState.GetCurrentTime() + Ini.AVDelay / 1000;
-  N := Count.Click(Now, NextEntry(CurrentSong, Parts, Now), CountBeat(CurrentSong.BPM));
+  if Singing.Medley then
+    Entry := NextEntry(CurrentSong, Parts, Now, CurrentSong.Medley.StartBeat, CurrentSong.Medley.EndBeat)
+  else
+    Entry := NextEntry(CurrentSong, Parts, Now);
+  N := Count.Click(Now, Entry, CountBeat(CurrentSong.BPM));
   if N = 0 then
     Exit;
   Sound := Low_;

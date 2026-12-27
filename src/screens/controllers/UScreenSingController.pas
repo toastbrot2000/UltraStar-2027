@@ -355,15 +355,16 @@ begin
     Result := screenSingViewRef.Hud.ParseMouse(X, Y, BtnDown and (MouseButton = SDL_BUTTON_LEFT));
 end;
 
-// Nothing by itself while somebody sings, only the pause menu. Whoever asks
+// Nothing by itself while somebody sings, only the pause menu and in a party
+// the short notices that everybody else reads. Whoever asks
 // hears how long it takes and the points so far.
 procedure TScreenSingController.Describe(var S: TSpoken);
 var
   I, Left: integer;
 begin
-  if Paused then
-    screenSingViewRef.Hud.Describe(S);
+  screenSingViewRef.Hud.Describe(S);
   Left := Max(0, Round(LyricsState.TotalTime - LyricsState.GetCurrentTime));
+  AccAppend(S.More, AccBy(CurrentSong.Title, CurrentSong.Artist));
   AccAppend(S.More, Format(Language.Translate('ACC_LEFT'), [Left div 60, Left mod 60]));
   // a round in a party may hide them
   if not Party.Running then

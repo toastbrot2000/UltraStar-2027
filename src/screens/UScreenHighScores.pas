@@ -43,6 +43,8 @@ type
       fSong: TSong;
       fScores: TSongScores;
       fFirst: integer;
+      fOld: integer; // where the list was before the last scrolling, -1 = it is new
+      procedure Scroll(N: integer);
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
@@ -86,6 +88,7 @@ procedure TScreenHighScores.OnShow;
 begin
   inherited;
   fFirst := 0;
+  fOld := -1;
   fScores := Profiles.ScoresOf(fSong, true);
 end;
 
@@ -99,13 +102,18 @@ begin
   Result := true;
 end;
 
+procedure TScreenHighScores.Scroll(N: integer);
+var
+  New: integer;
+begin
+  New := Max(0, Min(fFirst + N, Length(fScores) - ROWS));
+  if New = fFirst then
+    Exit;
+  fOld := fFirst;
+  fFirst := New;
+end;
+
 procedure TScreenHighScores.Key(K: cardinal);
-
-  procedure Scroll(N: integer);
-  begin
-    fFirst := Max(0, Min(fFirst + N, Length(fScores) - ROWS));
-  end;
-
 begin
   case K of
     SDLK_UP: Scroll(-1);
@@ -120,28 +128,36 @@ end;
 
 procedure TScreenHighScores.Wheel(Dir: integer);
 begin
-  fFirst := Max(0, Min(fFirst + Dir, Length(fScores) - ROWS));
+  Scroll(Dir);
 end;
 
 procedure TScreenHighScores.Say(var S: TSpoken);
 var
-  I, Rank: integer;
-  Text: UTF8String;
-begin
-  S.Part := AccBy(TitleOf(fSong), fSong.Artist);
-  if Length(fScores) = 0 then
-    S.Focus := Tr('UI_NOBODY');
-  for I := fFirst to Min(High(fScores), fFirst + ROWS - 1) do
+  I, First, Last: integer;
+
+  function Row(I: integer): UTF8String;
+  var
+    Rank: integer;
   begin
     Rank := I;
     while (Rank > 0) and (fScores[Rank - 1].Score = fScores[I].Score) do
       Dec(Rank);
-    Text := IntToStr(Rank + 1) + ', ' + fScores[I].Name;
-    AccAppend(Text, Format(Tr('ACC_POINTS'), [fScores[I].Score]), ', ');
-    AccAppend(Text, Tr(LevelNames[fScores[I].Level]), ', ');
-    AccAppend(Text, DateText(fScores[I].Date), ', ');
-    AccAppend(S.Focus, Text);
+    Result := IntToStr(Rank + 1) + ', ' + fScores[I].Name;
+    AccAppend(Result, Format(Tr('ACC_POINTS'), [fScores[I].Score]), ', ');
+    AccAppend(Result, Tr(LevelNames[fScores[I].Level]), ', ');
+    AccAppend(Result, DateText(fScores[I].Date), ', ');
   end;
+
+begin
+  S.Part := AccBy(TitleOf(fSong), fSong.Artist);
+  if Length(fScores) = 0 then
+    S.Focus := Tr('UI_NOBODY');
+  AccFresh(fOld, fFirst, ROWS, Length(fScores), First, Last);
+  for I := First to Last do
+    AccAppend(S.Focus, Row(I));
+  if fOld >= 0 then
+    for I := fFirst to Min(High(fScores), fFirst + ROWS - 1) do
+      AccAppend(S.More, Row(I));
 end;
 
 procedure TScreenHighScores.Paint;

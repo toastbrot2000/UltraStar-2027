@@ -23,6 +23,7 @@ type
       procedure FromTheOutsideIn;
       procedure NotesAndKeysAreExtra;
       procedure NoDoubleFullStops;
+      procedure OnlyNewRowsAfterScrolling;
   end;
 
   TCountInTest = class(TTestCase)
@@ -40,6 +41,7 @@ type
       procedure ShortBreaksAreQuiet;
       procedure SomebodyElseStillSings;
       procedure NothingAfterTheLastNote;
+      procedure PartOfASong;
   end;
 
 implementation
@@ -88,6 +90,27 @@ end;
 procedure TSpeechTest.NoDoubleFullStops;
 begin
   AssertEquals('Quit? All saved. OK', AccAll(Screen('Quit?', 'All saved.', 'OK')));
+end;
+
+procedure TSpeechTest.OnlyNewRowsAfterScrolling;
+
+  procedure Check(Old, New, Total, First, Last: integer);
+  var
+    A, B: integer;
+  begin
+    AccFresh(Old, New, 8, Total, A, B);
+    AssertEquals(First, A);
+    AssertEquals(Last, B);
+  end;
+
+begin
+  Check(-1, 0, 30, 0, 7);
+  Check(-1, 0, 3, 0, 2);
+  Check(0, 1, 30, 8, 8);
+  Check(5, 4, 30, 4, 4);
+  Check(0, 8, 30, 8, 15);
+  Check(0, 22, 30, 22, 29); // to the end
+  Check(22, 0, 30, 0, 7);
 end;
 
 // ---------------------------------------------------------------- count-in
@@ -192,6 +215,19 @@ procedure TCountInTest.NothingAfterTheLastNote;
 begin
   Line(0, 40, 4);
   AssertEquals(-1, NextEntry(fSong, 1, 30), 0.001);
+end;
+
+// a round of a party begins in the middle: what is before and after it does not count
+procedure TCountInTest.PartOfASong;
+begin
+  Line(0, 32, 4);  // 8 s to 9 s
+  Line(0, 48, 4);  // 12 s, the part begins
+  Line(0, 60, 4);  // 15 s
+  Line(0, 100, 4); // 25 s, after the part
+  AssertEquals('whole song', -1, NextEntry(fSong, 1, 10), 0.001);
+  AssertEquals('begins', 12, NextEntry(fSong, 1, 7, 48, 64), 0.001);
+  AssertEquals('short break', -1, NextEntry(fSong, 1, 13.5, 48, 64), 0.001);
+  AssertEquals('over', -1, NextEntry(fSong, 1, 17, 48, 64), 0.001);
 end;
 
 initialization

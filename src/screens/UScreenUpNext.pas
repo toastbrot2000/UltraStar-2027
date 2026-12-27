@@ -19,6 +19,7 @@ interface
 
 uses
   UCompanion,
+  UMenu,
   UQRCode,
   USong,
   UUIScreen;
@@ -39,6 +40,7 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Say(var S: TSpoken); override;
       function BackSong: TSong; override;
       function WantsPreview: boolean; override;
     public
@@ -49,6 +51,7 @@ type
 implementation
 
 uses
+  UAccessibility,
   sdl2,
   Math,
   SysUtils,
@@ -323,6 +326,73 @@ procedure TScreenUpNext.DrawHeard(Song: TSong);
 begin
   TextMid(Tr('UI_NEXT_HEARD'), UIEdge, 952, 28, wtBold, White, 1, alLeft, 0.8);
   SongChip(Song, UIEdge, 976, 900, White);
+end;
+
+procedure TScreenUpNext.Say(var S: TSpoken);
+
+  // song and singers
+  function Entry(Q: TQueued): UTF8String;
+  var
+    Song: TSong;
+    I: integer;
+    Names: UTF8String;
+  begin
+    Result := '';
+    Song := Companion.SongOf(Q);
+    if Song = nil then
+      Exit;
+    Result := AccBy(TitleOf(Song), Song.Artist);
+    Names := '';
+    for I := 0 to High(Q.Singers) do
+      if Assigned(Q.Singer(I)) then
+        AccAppend(Names, Q.Singer(I).Name, ', ')
+      else
+        AccAppend(Names, Tr('HUD_GUEST'), ', ');
+    AccAppend(Result, Names, ': ');
+  end;
+
+var
+  I: integer;
+  Code, Spaced: UTF8String;
+begin
+  S.Focus := Entry(Companion.Next);
+  if S.Focus = '' then
+  begin
+    if Companion.Live then
+      S.Focus := Tr('UI_NEXT_EMPTY_INFO')
+    else if Phone.IsOn then
+      S.Focus := Tr('UI_NEXT_PHONE')
+    else
+      S.Focus := Tr('UI_NEXT_CLOSED');
+  end
+  else if Companion.Queue.Count > 1 then
+  begin
+    S.More := Tr('UI_NEXT_LATER') + ':';
+    for I := 1 to Min(3, Companion.Queue.Count - 1) do
+      AccAppend(S.More, Entry(TQueued(Companion.Queue[I])));
+    if Companion.Queue.Count > 4 then
+      AccAppend(S.More, Format(Tr('UI_NEXT_MORE'), [Companion.Queue.Count - 4]));
+  end;
+  if not Phone.IsOn then
+    Exit;
+  if Phone.HostShown then
+  begin
+    AccAppend(S.More, Tr('UI_PHONE_HOST'));
+    AccAppend(S.More, Tr('UI_PHONE_HOST_INFO'));
+    Exit;
+  end;
+  // the code letter by letter
+  Code := Phone.GuestCode;
+  Spaced := '';
+  for I := 1 to Length(Code) do
+    AccAppend(Spaced, Code[I], ' ');
+  if Spaced <> '' then
+    AccAppend(S.More, Tr('UI_PHONE_CODE_AT') + ' ' + Phone.CodeWhere + ', ' + Spaced)
+  else
+    AccAppend(S.More, Phone.Where);
+  if Phone.Wishes.Count > 0 then
+    AccAppend(S.More, Format(Tr('UI_PHONE_WISHES'), [Phone.Wishes.Count]));
+  AccAppend(S.More, Format(Tr('UI_PHONE_DEVICES'), [Phone.Devices]));
 end;
 
 procedure TScreenUpNext.Paint;

@@ -60,6 +60,9 @@ function AccAll(const S: TSpoken): UTF8String;
 procedure AccAppend(var S: UTF8String; const Part: UTF8String; const Sep: UTF8String = '. ');
 { "Rock, 3 of 16" }
 function AccNth(const Text: UTF8String; N, Total: integer): UTF8String;
+{ The rows that a list shows after scrolling from row Old to row New, only those that
+  were not there before. Old = -1: all of them }
+procedure AccFresh(Old, New, Rows, Total: integer; out First, Last: integer);
 { "Title by Artist" }
 function AccBy(const Title, Artist: UTF8String): UTF8String;
 
@@ -278,6 +281,20 @@ function AccNth(const Text: UTF8String; N, Total: integer): UTF8String;
 begin
   Result := Text;
   AccAppend(Result, Format(Language.Translate('UI_N_OF_M'), [N, Total]), ', ');
+end;
+
+procedure AccFresh(Old, New, Rows, Total: integer; out First, Last: integer);
+begin
+  First := New;
+  Last := New + Rows - 1;
+  if Last > Total - 1 then
+    Last := Total - 1;
+  if Old < 0 then
+    Exit;
+  if (New > Old) and (Old + Rows > First) then
+    First := Old + Rows
+  else if (New < Old) and (Old - 1 < Last) then
+    Last := Old - 1;
 end;
 
 function AccBy(const Title, Artist: UTF8String): UTF8String;

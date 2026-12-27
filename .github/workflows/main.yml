@@ -1,87 +1,9 @@
-name: Build
+# The original's packages for macOS and Linux. fork: only by hand, not tried yet; Windows is in windows.yml
+name: macOS and AppImage
 
-# fork: only by hand, not tried yet
 on:
   workflow_dispatch:
 jobs:
-  build_windows:
-    name: Build for Windows
-    runs-on: windows-2022
-    env:
-      FPC_VERSION: 3.2.4
-      FPC32_SHA256: 476d558f271bf13525b8f4e7394ff07c350afcd1cc6c05d2e616e0c7b4175586
-      FPC64_SHA256: cf6ffda042ea784141fca8b44e1f470202df3d4d49f80eb7b7ecd7480d62b32c
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v6
-      - name: Determine version
-        run: |
-          $VNAME=$(cat VERSION | sed "s/+dev$/+dev-$(git rev-parse --short HEAD)/")
-          echo "versionName=$VNAME" >> $env:GITHUB_ENV
-      - name: Setup MSYS2
-        uses: msys2/setup-msys2@v2
-        with:
-          msystem: UCRT64
-          update: false
-          install: >-
-            base-devel
-            mingw-w64-ucrt-x86_64-toolchain
-            mingw-w64-ucrt-x86_64-autotools
-            mingw-w64-ucrt-x86_64-cmake
-            mingw-w64-ucrt-x86_64-meson
-            mingw-w64-ucrt-x86_64-ninja
-            mingw-w64-ucrt-x86_64-git
-            mingw-w64-ucrt-x86_64-ntldd
-            mingw-w64-ucrt-x86_64-nasm
-            patch
-            unzip
-      - name: Install Dependencies
-        timeout-minutes: 20
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o fpc32-installer.exe https://downloads.freepascal.org/fpc/dist/$env:FPC_VERSION/i386-win32/fpc-$env:FPC_VERSION.i386-win32.exe
-          if ((Get-FileHash fpc32-installer.exe -Algorithm SHA256).Hash -ne $env:FPC32_SHA256) { throw "FPC 32 bit installer checksum mismatch" }
-          curl.exe -fL --retry 5 --connect-timeout 30 --max-time 300 -o fpc64-installer.exe "https://downloads.freepascal.org/fpc/dist/$env:FPC_VERSION/i386-win32/fpc-$env:FPC_VERSION.i386-win32.cross.x86_64-win64.exe"
-          if ((Get-FileHash fpc64-installer.exe -Algorithm SHA256).Hash -ne $env:FPC64_SHA256) { throw "FPC 64 bit installer checksum mismatch" }
-          $fpc = Start-Process -FilePath ".\\fpc32-installer.exe" -ArgumentList "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
-          if ($fpc.ExitCode -ne 0) { throw "FPC 32 bit installer failed with exit code $($fpc.ExitCode)" }
-          $fpc = Start-Process -FilePath ".\\fpc64-installer.exe" -ArgumentList "/TYPE=full /VERYSILENT /SP- /SUPPRESSMSGBOXES /NORESTART" -Wait -PassThru
-          if ($fpc.ExitCode -ne 0) { throw "FPC 64 bit installer failed with exit code $($fpc.ExitCode)" }
-      - name: Cache DLLs
-        id: cache-dlls
-        uses: actions/cache@v6
-        with:
-          path: dists/windows/prefix
-          key: windows-dlls-${{ hashFiles('dists/windows/tasks.sh') }}
-      - name: Build DLLs
-        if: steps.cache-dlls.outputs.cache-hit != 'true'
-        shell: msys2 {0}
-        run: make -C dists/windows
-      - name: Install DLLs
-        shell: msys2 {0}
-        run: |
-          touch -d @0 dists/windows/tasks.sh
-          make -C dists/windows install
-      - name: Build
-        shell: msys2 {0}
-        run: |
-          export PATH="$PATH:/c/FPC/$FPC_VERSION/bin/i386-win32"
-          export FPCCFG="/c/FPC/$FPC_VERSION/bin/i386-win32/fpc.cfg"
-          export FPCDIR="/c/FPC/$FPC_VERSION"
-          export FPCMAKE="/c/FPC/$FPC_VERSION/bin/i386-win32/fpcmake"
-          ./autogen.sh
-          ./configure
-          make
-          make test
-      - name: Remove debug files
-        run: del game\*.debug
-      - name: Upload Portable Artifact
-        uses: actions/upload-artifact@v6
-        with:
-          name: UltraStarDeluxe-windows-portable-${{ env.versionName }}
-          path: game
-          if-no-files-found: error
-
   build_mac:
     name: Build for MacOS (${{ matrix.cpu_name }})
     runs-on: macos-15

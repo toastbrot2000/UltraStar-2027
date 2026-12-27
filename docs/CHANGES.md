@@ -57,3 +57,11 @@ This is a modified version of [UltraStar Deluxe](https://github.com/UltraStar-De
 - Builds on Linux. GitHub builds every change to main on Ubuntu 24.04, runs the unit tests and starts the game once without a window. Texts like license.txt in song folders are no longer read as songs.
 
 - Party: a new round, "Guess the song". Everybody plays in two sides and nobody sings: a song that was sung often on this computer plays, first as a melody, then without the voice, then as the record. The side that presses its key first (A or L) chooses among four songs, the sooner the more points. Three songs, once per party. If neither side guesses a song, nobody gets a star.
+
+## Fixed in 1.0.2 (27 December 2026)
+- Phones: the page server stays up when broken or unusual requests reach it from the network. Before, such a request could end the game.
+- Phones: covers are only sent from picture files.
+- Phones: through the relay, every phone has its own wish limit, and a home network as a whole has a larger one. Before, all guests in one Wi-Fi shared five wishes.
+- Scores: while another program is busy with the score file, the lists stay empty for a moment and saving waits up to two seconds, instead of ending the game. When the score file cannot be opened at all, the game says why instead of closing without a word.
+- Songs with an impossible BPM are left out instead of freezing the game.
+- Playlists keep songs whose artist has a colon or begins with #.

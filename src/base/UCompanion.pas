@@ -308,6 +308,7 @@ begin
   fServer := TPageServer.Create('TCompanion', 'USDX_COMPANION_PORT', FIRST_PORT, PORTS);
   TPageServer(fServer).fOwner := Self;
   TPageServer(fServer).Bind := '127.0.0.1'; // nobody else in the network
+  TPageServer(fServer).MaxBody := 65536;
   TPageServer(fServer).SocketTimeout := 10000; // a page that hangs cannot hold up quitting
   P := Platform.GetGameSharedPath.AppendPathDelim;
   TPageServer(fServer).Root := P.ToUTF8;

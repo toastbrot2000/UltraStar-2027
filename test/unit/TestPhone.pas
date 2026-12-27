@@ -35,6 +35,7 @@ type
       procedure NamesAreCleaned;
       procedure OnlyAddresses;
       procedure GuestsWish;
+      procedure GuestsOfOneHomeWish;
       procedure GuestsMayNotSteer;
       procedure HostAcceptsAndRejects;
       procedure BrokenCommands;
@@ -234,6 +235,16 @@ begin
   AssertEquals('ok', Phone.Run(prGuest, 'b', '{"cmd":"wish","song":7}'));
   Companion.Run('{"cmd":"add","song":0}');
   AssertEquals('queued', Phone.Run(prGuest, 'c', '{"cmd":"wish","song":0}'));
+end;
+
+// through the relay everybody in one Wi-Fi comes from the same address
+procedure TPhoneTest.GuestsOfOneHomeWish;
+var
+  I: integer;
+begin
+  for I := 1 to 7 do
+    AssertEquals('ok', Phone.Run(prGuest, 'relay 1.2.3.4', Format('{"cmd":"wish","song":%d,"by":"a%d"}', [I, I])));
+  AssertEquals('the gap is for each phone', 'slow', Phone.Run(prGuest, 'relay 1.2.3.4', '{"cmd":"wish","song":0,"by":"a7"}'));
 end;
 
 procedure TPhoneTest.GuestsMayNotSteer;

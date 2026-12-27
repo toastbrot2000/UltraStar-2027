@@ -131,8 +131,8 @@ const
    // TODO: inline the contents of ../../VERSION instead
    USDX_VERSION = '2026.12.0+dev';
 
-  // of this fork, the installer takes it from here; the tag of a release is v1.0.1
-  FORK_VERSION = '1.0.1';
+  // of this fork, the installer takes it from here; the tag of a release is v1.0.2
+  FORK_VERSION = '1.0.2';
 
   (*
    * FPC version numbers are already defined as built-in macros:

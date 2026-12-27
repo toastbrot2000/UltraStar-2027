@@ -15,6 +15,10 @@ unit UWebServer;
  *
  * Stop ends all connections and waits for them, so that none still runs when
  * the owner is freed. A connection that hangs gives up after SocketTimeout.
+ *
+ * TWebSocket stands between the network and fphttpserver: it hands over the
+ * header and then only as much of the body as fphttpserver asks for, and it
+ * gives up on headers that are too long or too slow.
  *}
 
 interface
@@ -84,6 +88,8 @@ function SendFile(Res: TFPHTTPConnectionResponse; const Name: UTF8String; const 
   const CacheControl: string = ''; MaxBytes: Int64 = 0): boolean;
 // content type of a picture by its name
 function KindOf(const Name: string): string;
+// true if the file begins like a picture, whatever its name says
+function IsPicture(const Name: UTF8String): boolean;
 
 implementation
 
@@ -96,14 +102,35 @@ uses
   BaseUnix,
   {$ENDIF}
   SysUtils,
+  Math,
   Sockets,
   ULog;
 
+const
+  MAX_HEADER = 16384;           // bytes, all lines together
+  HEADER_MS = 10000;            // the whole header has to be here by then
+  REQUEST_MS = 30000;           // and the body too
+
 type
+  // gives fphttpserver the header alone, so that it never holds a part of the
+  // body, then only as much of the body as it asks for
+  TWebSocket = class(TSocketHandler)
+    private
+      fBuffer: array[0..4095] of byte;
+      fPos, fSize: integer;     // what is left in fBuffer
+      fHeader: integer;         // bytes of the header so far
+      fEnd: integer;            // how much of the empty line at its end was seen, 4 = all
+      fStart: QWord;
+    public
+      constructor Create; override;
+      function Recv(const Buffer; Count: integer): integer; override;
+  end;
+
   TWebHttp = class(TFPHttpServer)
     private
       fConnections: TWebConnections;
       fMaxBody: integer;
+      procedure NewSocket(Sender: TObject; const UseSSL: boolean; out Handler: TSocketHandler);
     protected
       function CreateConnection(Data: TSocketStream): TFPHTTPConnection; override;
     public
@@ -178,6 +205,70 @@ begin
   finally
     fLock.Release;
   end;
+end;
+
+// ---------------------------------------------------------------- reading
+
+constructor TWebSocket.Create;
+begin
+  inherited;
+  fStart := GetTickCount64;
+end;
+
+// -1 ends the connection
+function TWebSocket.Recv(const Buffer; Count: integer): integer;
+var
+  Limit: QWord;
+  B: byte;
+begin
+  Result := -1;
+  if Count <= 0 then
+    Exit;
+  if fPos >= fSize then
+  begin
+    fPos := 0;
+    fSize := inherited Recv(fBuffer, SizeOf(fBuffer));
+    if fSize <= 0 then
+    begin
+      Result := fSize;
+      fSize := 0;
+      Exit;
+    end;
+  end;
+  if fEnd < 4 then
+    Limit := HEADER_MS
+  else
+    Limit := REQUEST_MS;
+  if GetTickCount64 - fStart > Limit then
+    Exit;
+
+  if fEnd = 4 then
+    Result := Min(Count, fSize - fPos)
+  else
+  begin
+    Result := 0;
+    while (fEnd < 4) and (Result < Count) and (fPos + Result < fSize) do
+    begin
+      B := fBuffer[fPos + Result];
+      Inc(Result);
+      if (B = 13) and not Odd(fEnd) then
+        Inc(fEnd)
+      else if (B = 10) and Odd(fEnd) then
+        Inc(fEnd)
+      else
+        fEnd := Ord(B = 13);
+    end;
+    Inc(fHeader, Result);
+    if fHeader > MAX_HEADER then
+      Exit(-1);
+  end;
+  Move(fBuffer[fPos], PByte(@Buffer)^, Result);
+  Inc(fPos, Result);
+end;
+
+procedure TWebHttp.NewSocket(Sender: TObject; const UseSSL: boolean; out Handler: TSocketHandler);
+begin
+  Handler := TWebSocket.Create;
 end;
 
 function TWebHttp.CreateConnection(Data: TSocketStream): TFPHTTPConnection;
@@ -355,6 +446,7 @@ begin
         H.AcceptIdleTimeout := 100;
         H.OnAcceptIdle := Idle;
         H.OnRequest := Serve;
+        H.OnGetSocketHandler := H.NewSocket;
         if (MaxOpenEach > 0) or (MaxOpenAll > 0) or (SocketTimeout > 0) then
           H.OnAllowConnect := AllowConnect;
         H.Active := true; // returns when the server is stopped
@@ -420,6 +512,27 @@ begin
   else if Ext = '.gif' then Result := 'image/gif'
   else if Ext = '.bmp' then Result := 'image/bmp'
   else Result := 'image/jpeg';
+end;
+
+function IsPicture(const Name: UTF8String): boolean;
+var
+  Handle: THandle;
+  Head: string[12];
+begin
+  Result := false;
+  Handle := FileOpen(UTF8Decode(Name), fmOpenRead or fmShareDenyNone);
+  if Handle = THandle(-1) then
+    Exit;
+  try
+    SetLength(Head, 12);
+    if FileRead(Handle, Head[1], 12) < 12 then
+      Exit;
+  finally
+    FileClose(Handle);
+  end;
+  Result := (Copy(Head, 1, 3) = #$FF#$D8#$FF) or (Copy(Head, 1, 4) = #$89'PNG') or
+    (Copy(Head, 1, 4) = 'GIF8') or (Copy(Head, 1, 2) = 'BM') or
+    ((Copy(Head, 1, 4) = 'RIFF') and (Copy(Head, 9, 4) = 'WEBP'));
 end;
 
 end.

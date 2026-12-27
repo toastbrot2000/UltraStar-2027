@@ -35,6 +35,8 @@ type
       procedure LettersTellPlayersApart;
       procedure DamagedFileIsKeptAndReplaced;
       procedure DamageInTheMiddle;
+      procedure BusyFileStopsNothing;
+      procedure FileThatCannotBeOpened;
   end;
 
   TSettingsTest = class(TTestCase)
@@ -57,6 +59,8 @@ type
       procedure TearDown; override;
     published
       procedure ReadsAndWrites;
+      procedure ArtistsWithOddLetters;
+      procedure HandWrittenLists;
       procedure MissingSongsKeepTheirLine;
       procedure WholeLibraryMissing;
       procedure ReturningSongKeepsItsPlace;
@@ -98,6 +102,52 @@ uses
 procedure TScoresTest.TearDown;
 begin
   CloseScores;
+end;
+
+// another program writes into the score file while the results are shown
+procedure TScoresTest.BusyFileStopsNothing;
+var
+  Other: TSQLiteDatabase;
+  S: TSong;
+  P: TProfile;
+begin
+  OpenScores;
+  S := MakeSong('Busy', '#ARTIST:Somebody'#10'#MP3:song.mp3'#10'#BPM:120'#10'#GAP:0'#10, ': 0 4 0 la'#10'E'#10);
+  P := TProfile.Create;
+  P.Name := 'Anna';
+  Profiles.Add(P);
+  AssertTrue(Profiles.AddScore(S, 1, 1, 1, P, 'Anna', 5000) > 0);
+  DataBase.DB.SetTimeout(100);
+  Other := TSQLiteDatabase.Create(ScoreFile);
+  try
+    Other.ExecSQL('BEGIN EXCLUSIVE');
+    AssertEquals(0, Length(Profiles.ScoresOf(S, false)));
+    AssertEquals(0, Length(Profiles.BestSongs(P, 3)));
+    AssertEquals(-1, Profiles.UsualScore(P));
+    AssertTrue(Profiles.StatOf(S) = nil);
+    Other.ExecSQL('ROLLBACK');
+  finally
+    Other.Free;
+  end;
+  Profiles.ForgetStats;
+  AssertEquals('all there again', 1, Length(Profiles.ScoresOf(S, false)));
+  AssertTrue(Profiles.StatOf(S) <> nil);
+end;
+
+// the message was freed although it belongs to SQLite, that ended the game without a word
+procedure TScoresTest.FileThatCannotBeOpened;
+var
+  DB: TSQLiteDatabase;
+begin
+  DB := nil;
+  try
+    DB := TSQLiteDatabase.Create(GetTempDir); // a folder
+    Fail('opened a folder');
+  except
+    on E: ESQLiteException do
+      AssertTrue(E.Message, Pos('Failed to open', E.Message) > 0);
+  end;
+  DB.Free;
 end;
 
 function Count(const What: string): integer;
@@ -654,6 +704,47 @@ begin
   AssertEquals('a colon in the title', 2, M.Playlists[0].Items[0].SongID);
   AssertEquals(0, M.Playlists[0].Items[1].SongID);
   M.Free;
+end;
+
+// a colon or a # in the artist: the song was gone from the list after the next start
+procedure TPlaylistTest.ArtistsWithOddLetters;
+var
+  M: TPlayListManager;
+  N: integer;
+begin
+  CatSongs.Song[0].Artist := 'Mark 3:16';
+  CatSongs.Song[1].Artist := '#Hashtag';
+  M := TPlayListManager.Create;
+  N := M.AddPlaylist('Odd');
+  M.AddItem(0, N);
+  M.AddItem(1, N);
+  M.Free;
+  M := TPlayListManager.Create;
+  AssertEquals(2, Length(M.Playlists[0].Items));
+  AssertEquals('colon', 0, M.Playlists[0].Items[0].SongID);
+  AssertEquals('hash', 1, M.Playlists[0].Items[1].SongID);
+  M.Free;
+end;
+
+// written by hand or by the original: "Artist: Title", maybe without a #Songs line
+procedure TPlaylistTest.HandWrittenLists;
+var
+  M: TPlayListManager;
+begin
+  WriteText(PlaylistPath.ToNative + 'a.upl', '#Name: A'#10'#Songs:'#10'Artist 1:Title: 1'#10'Artist 2 : Title: 2'#10);
+  WriteText(PlaylistPath.ToNative + 'b.upl', '#Name: B'#10'Artist 0 : Title: 0'#10'Artist 2:Title: 2'#10);
+  M := TPlayListManager.Create;
+  try
+    AssertEquals(2, Length(M.Playlists));
+    AssertEquals(2, Length(M.Playlists[0].Items));
+    AssertEquals(1, M.Playlists[0].Items[0].SongID);
+    AssertEquals(2, M.Playlists[0].Items[1].SongID);
+    AssertEquals(2, Length(M.Playlists[1].Items));
+    AssertEquals(0, M.Playlists[1].Items[0].SongID);
+    AssertEquals(2, M.Playlists[1].Items[1].SongID);
+  finally
+    M.Free;
+  end;
 end;
 
 procedure TPlaylistTest.MissingSongsKeepTheirLine;

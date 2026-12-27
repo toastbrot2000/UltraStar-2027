@@ -146,6 +146,7 @@ uses
 
   UParty            in 'base\UParty.pas',
   UPartyRules       in 'base\UPartyRules.pas',
+  UPartyQuiz        in 'base\UPartyQuiz.pas',
   UPartyScores      in 'base\UPartyScores.pas',
   USinging          in 'base\USinging.pas',
 
@@ -232,6 +233,7 @@ uses
   UScreenResults          in 'screens\UScreenResults.pas',
   UScreenSettings         in 'screens\UScreenSettings.pas',
   UScreenParty            in 'screens\UScreenParty.pas',
+  UScreenPartyQuiz        in 'screens\UScreenPartyQuiz.pas',
   UScreenHighScores       in 'screens\UScreenHighScores.pas',
   UScreenStatMain         in 'screens\UScreenStatMain.pas',
   UPopup                  in 'ui\UPopup.pas',

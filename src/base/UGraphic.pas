@@ -60,6 +60,7 @@ uses
   UScreenUpNext,
   UScreenSync,
   UScreenParty,
+  UScreenPartyQuiz,
   UScreenAbout,
   UScreenStatMain,
   UUIScreen;
@@ -89,6 +90,7 @@ var
   ScreenUpNext:       TScreenUpNext;
   ScreenSync:         TScreenSync;
   ScreenParty:        TScreenParty;
+  ScreenPartyQuiz:    TScreenPartyQuiz;
   ScreenSettings:     TScreenSettings;
   ScreenStatMain:     TScreenStatMain;
   ScreenAbout:        TScreenAbout;
@@ -344,6 +346,7 @@ begin
   ScreenSync := TScreenSync.Create;
   ScreenSettings := TScreenSettings.Create;
   ScreenParty := TScreenParty.Create;
+  ScreenPartyQuiz := TScreenPartyQuiz.Create;
   ScreenStatMain := TScreenStatMain.Create;
   ScreenAbout := TScreenAbout.Create;
   SDL_SetWindowTitle(Screen, PChar(Title));
@@ -430,6 +433,7 @@ begin
   FreeAndNil(ScreenSync);
   FreeAndNil(ScreenSettings);
   FreeAndNil(ScreenParty);
+  FreeAndNil(ScreenPartyQuiz);
   FreeAndNil(ScreenStatMain);
   FreeAndNil(ScreenAbout);
   FreeAndNil(Popup);

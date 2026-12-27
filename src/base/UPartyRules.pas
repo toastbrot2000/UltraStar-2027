@@ -47,7 +47,8 @@ type
     rkPotato,   // everybody, one microphone goes around
     rkMystery,  // a duel, the songs are hidden until it begins
     rkBare,     // a duel without the voice of the record, only songs that have a track without it
-    rkFinal     // those who have the most stars, if there are several
+    rkFinal,    // those who have the most stars, if there are several
+    rkQuiz      // guess the song: everybody in two sides, nobody sings, once per party (UPartyQuiz)
   );
 
   // what may happen in the middle of a song, without warning
@@ -161,6 +162,8 @@ type
       fPick: TGuest;     // who chooses in the round that is shown
       fPickRound: TRound;
       fPickPlayed: integer;
+      fQuizDone: boolean;        // guess the song was played at this party
+      fQuizAt: integer;          // not before this round, -1 = not chosen yet
       function Met(A, B: TGuest): integer;
       procedure Meet(A, B: TGuest; Times: integer);
       function Left(G: TGuest): integer;
@@ -169,6 +172,8 @@ type
       function Closer: TRoundKind; // the round for everybody at the end, not the one of the last party
       function Finalists: TGuests;
       function Pick: TRound;
+      function QuizNow: boolean;
+      procedure QuizSides(var R: TRound);
       function AllAtOnce: boolean;
       function Chief: TGuest;
       procedure Everybody(var R: TRound; const List: TGuests);
@@ -186,6 +191,8 @@ type
       Played: integer;   // rounds
       Closed: boolean;   // the last round, the one for everybody, is over
       Champion: TGuest;  // won the final
+      QuizReady: boolean; // there are enough known songs for guess the song, see PickQuiz
+      TryQuiz: boolean;   // once, to try it: guess the song as the second round (see TParty.Start)
       constructor Create;
       destructor Destroy; override;
       procedure Clear;
@@ -202,6 +209,7 @@ type
       procedure Book(const R: TRound; const Res: TRoundResult);
       procedure Undo; // the last round does not count
       procedure Sung(N: integer); // the song at place N in Songs was sung
+      procedure SkipQuiz; // drawn again: not guess the song now, maybe later
       function Offer(const Before: TOffer; Known: boolean; Bare: boolean = false): TOffer; // up to three
       function BareLeft: integer; // songs not sung yet that have a track without the voice
       // what happens in the middle of the song; Bare: it has a track without the voice
@@ -281,7 +289,7 @@ end;
 function SideOf(const R: TRound; Who: integer): integer;
 begin
   Result := Who;
-  if R.Kind = rkSwap then
+  if R.Kind in [rkSwap, rkQuiz] then
     Result := Who mod 2
   else if R.Kind = rkBoss then
     Result := Ord(Who > 0);
@@ -524,6 +532,9 @@ begin
   fCalm := 0;
   fUndo := Default(TUndo);
   fPick := nil;
+  fQuizDone := false;
+  fQuizAt := -1;
+  TryQuiz := false;
   Played := 0;
 end;
 
@@ -870,6 +881,12 @@ begin
     Exit;
   end;
 
+  if ((TurnsLeft > 0) and (Forced = Ord(rkQuiz))) or ((Forced < 0) and QuizNow) then
+  begin
+    QuizSides(Result);
+    Exit;
+  end;
+
   Most := 0;
   for I := 0 to High(Guests) do
     Most := Max(Most, Left(Guests[I]));
@@ -879,7 +896,7 @@ begin
     Inc(Waiting, Ord(Left(Guests[I]) = Most));
   if TurnsLeft > 0 then
     Result.Kind := NextKind(Waiting >= 4);
-  if (TurnsLeft > 0) and (Forced >= 0) and ((Forced <> Ord(rkSwap)) or (Waiting >= 4)) then
+  if (TurnsLeft > 0) and (Forced >= 0) and (Forced <> Ord(rkQuiz)) and ((Forced <> Ord(rkSwap)) or (Waiting >= 4)) then
     Result.Kind := TRoundKind(Forced);
   Result.Turbo := (Played > 0) and (TurnsLeft > 0) and Competitive(Result.Kind) and not (Result.Kind in [rkRace, rkPotato]) and (fTwist <> twTurbo) and (ForcedTwist < 0) and (Random(100) < 35);
 
@@ -925,6 +942,92 @@ begin
     // somewhere in the chorus
     Result.Target := EnsureRange(Round(Sum * 0.7 / 500) * 500, 1500, 6000);
   end;
+end;
+
+// Guess the song: once per party, as a break. Not as the first round, not as one of the last
+// two, and only if it fits into one screen and there are songs for it.
+function TPartyRules.QuizNow: boolean;
+begin
+  Result := false;
+  if fQuizDone or not QuizReady or (Present < 2) or (Present > MAX_CREW) then
+    Exit;
+  if TryQuiz and (Played >= 1) and (RoundsLeft >= 2) then
+    Exit(true);
+  if (Played < 2) or (RoundsLeft < 3) then
+    Exit;
+  // somewhere in the first two thirds of the party
+  if fQuizAt < 0 then
+    fQuizAt := 2 + Random(Max(1, (Played + RoundsLeft) * 2 div 3 - 2));
+  Result := Played >= fQuizAt;
+end;
+
+procedure TPartyRules.SkipQuiz;
+begin
+  fQuizAt := Played + 1;
+end;
+
+// Everybody, in two sides with about the same stars: the best one left, the next two right,
+// the next two left... Who[even] is the left side, Who[odd] the right one, see SideOf.
+procedure TPartyRules.QuizSides(var R: TRound);
+var
+  List: TGuests;
+  Sides: array[0..1] of TGuests;
+  I, K, S: integer;
+  G: TGuest;
+begin
+  R.Kind := rkQuiz;
+  R.Extra := true;
+  R.Helper := -1;
+  R.Turbo := false;
+  List := nil;
+  for I := 0 to High(Guests) do
+    if Guests[I].Here then
+    begin
+      SetLength(List, Length(List) + 1);
+      List[High(List)] := Guests[I];
+    end;
+  // most stars first, in any order among equal ones
+  for I := High(List) downto 1 do
+  begin
+    K := Random(I + 1);
+    G := List[I];
+    List[I] := List[K];
+    List[K] := G;
+  end;
+  for I := 1 to High(List) do
+  begin
+    G := List[I];
+    K := I;
+    while (K > 0) and (List[K - 1].Stars < G.Stars) do
+    begin
+      List[K] := List[K - 1];
+      Dec(K);
+    end;
+    List[K] := G;
+  end;
+  Sides[0] := nil;
+  Sides[1] := nil;
+  for I := 0 to High(List) do
+  begin
+    S := Ord((I mod 4) in [1, 2]);
+    SetLength(Sides[S], Length(Sides[S]) + 1);
+    Sides[S][High(Sides[S])] := List[I];
+  end;
+  // who is left or right is chance; with an odd number the left side has one more, Who alternates
+  if (Length(Sides[0]) < Length(Sides[1])) or ((Length(Sides[0]) = Length(Sides[1])) and (Random(2) = 0)) then
+  begin
+    List := Sides[0];
+    Sides[0] := Sides[1];
+    Sides[1] := List;
+  end;
+  R.Size := 0;
+  for I := 0 to Max(Length(Sides[0]), Length(Sides[1])) - 1 do
+    for S := 0 to 1 do
+      if I < Length(Sides[S]) then
+      begin
+        R.Who[R.Size] := Sides[S][I];
+        Inc(R.Size);
+      end;
 end;
 
 // the one with the most stars, one of them if there are several
@@ -1129,7 +1232,9 @@ begin
   fUndo.Places := Copy(fPlaces);
   fUndo.Again := Copy(fAgain);
   // who chose the song of this round
-  fUndo.Picked := Chooser(R);
+  fUndo.Picked := nil;
+  if R.Kind <> rkQuiz then
+    fUndo.Picked := Chooser(R);
   if Assigned(fUndo.Picked) then
   begin
     fUndo.PickedAt := fUndo.Picked.ChoseAt;
@@ -1145,6 +1250,7 @@ begin
   if R.Twist <> twNone then
     fTwist := R.Twist;
   Inc(Played);
+  fQuizDone := fQuizDone or (R.Kind = rkQuiz);
   fBefore := R.Kind;
   Closed := Closed or R.Last;
   for I := 0 to High(fLast) do
@@ -1198,6 +1304,8 @@ begin
     Exit;
   fUndo.Can := false;
   Dec(Played);
+  if fUndo.Round.Kind = rkQuiz then
+    fQuizDone := false;
   fBefore := fUndo.Before;
   Closed := fUndo.Closed;
   fLast := fUndo.Last;
@@ -1227,13 +1335,13 @@ begin
       Inc(R.Who[I].Stars, Sign * Res.Stars[SideOf(R, I)]);
     end;
     // a whole song alone at a microphone
-    if (R.Size = 2) and (R.Kind <> rkRace) then
+    if (R.Size = 2) and not (R.Kind in [rkRace, rkQuiz]) then
     begin
       Inc(R.Who[I].Points, Sign * Res.Points[I]);
       Inc(R.Who[I].Count, Sign);
     end;
   end;
-  if (R.Size = 2) or (R.Kind = rkSwap) then
+  if ((R.Size = 2) or (R.Kind = rkSwap)) and (R.Kind <> rkQuiz) then
     Meet(R.Who[0], R.Who[1], Sign);
   if R.Kind = rkSwap then
     Meet(R.Who[2], R.Who[3], Sign);

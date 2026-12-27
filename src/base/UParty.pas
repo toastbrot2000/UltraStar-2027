@@ -40,6 +40,7 @@ uses
   sdl2,
   UCommon,
   UPartyRules,
+  UPartyQuiz,
   UProfiles,
   USong,
   UPartyScores;
@@ -81,6 +82,7 @@ type
       fColors: array[0..1] of integer;
       fSingers: array[0..IMaxPlayerCount-1] of TProfile; // before the party
       fSingerCount: integer;
+      fKeys: array of UTF8String; // QuizKey of every song in Rules.Songs
       procedure Keep(Side, P: integer; Vocals: real);
       procedure Save(Sides: integer);
       procedure SetShare(Value: single);
@@ -93,6 +95,7 @@ type
       procedure OfferSongs(Before: TOffer); // not const: Offer itself is handed in
       procedure OutOfSongs;
       procedure FillPool;
+      procedure CheckQuiz;
     public
       Running: boolean;       // from the first round to the podium
       Stage: TPartyStage;
@@ -107,6 +110,7 @@ type
       Turn: integer;          // one microphone: 0 or 1
       Colors: array[0..1] of TRGB;
       FirstLine: integer;     // of the part
+      Quiz: TQuizItems;       // guess the song: the songs of the round
       constructor Create;
       destructor Destroy; override;
 
@@ -127,6 +131,8 @@ type
       function SongOf(N: integer): TSong;
       function Song: TSong;
       function CanReview: boolean;
+      function PlaceSong(Place: integer): TSong; // a place in Rules.Songs
+      procedure QuizOver(Left, Right: integer);   // guess the song was played: the points of both sides
 
       // called while singing
       procedure BeforeSinging;
@@ -142,6 +148,7 @@ type
       function NextName(N: integer): UTF8String; // who gets microphone N at the next swap
       function NextFace: TProfile;      // in a relay
       function RestName: UTF8String;  // all who sing against the leader
+      function SideNames(N: integer): UTF8String; // everybody on side N: "A, B and C"
       function FaceOf(P: integer): TProfile; // at microphone P
       function Bonus(P: integer): integer;
       function OwnsVocals: boolean; // the round turns the voice of the record up and down
@@ -177,6 +184,8 @@ uses
   UGraphic,
   ULanguage,
   UMusic,
+  UPath,
+  UPlatform,
   UNote,
   UPlaylist,
   URecord,
@@ -190,7 +199,7 @@ const
   DICE_THROWS = 2;
   FADE_IN = 5;
   FADE_OUT = 2;
-  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'FINAL');
+  KIND_KEYS: array[TRoundKind] of string = ('DUEL', 'BLIND', 'GAPS', 'TEAM', 'SWAP', 'RACE', 'BOSS', 'POTATO', 'MYSTERY', 'BARE', 'FINAL', 'QUIZ');
   BLACKOUT_LINES = 3;
   SHARE_FADE = 1.2;  // seconds from full voice to none
   BACKUP_EARN = 0.12; // a good line: about eight of them and the record is silent
@@ -318,6 +327,7 @@ var
 begin
   List := PoolSongs(fPool);
   SetLength(Rules.Songs, Length(List));
+  SetLength(fKeys, Length(List));
   for I := 0 to High(List) do
     with Rules.Songs[I] do
     begin
@@ -330,7 +340,42 @@ begin
       Stat := Profiles.StatOf(CatSongs.Song[Index]);
       if Assigned(Stat) then
         Times := Stat.Times;
+      fKeys[I] := QuizKey(CatSongs.Song[Index].Title);
     end;
+end;
+
+// are there songs for guess the song, with what was sung up to now
+procedure TParty.CheckQuiz;
+var
+  Seed: cardinal;
+begin
+  // the rounds are not drawn differently because of this question
+  Seed := RandSeed;
+  Rules.QuizReady := Length(PickQuiz(Rules.Songs, fKeys)) = QUIZ_SONGS;
+  RandSeed := Seed;
+end;
+
+function TParty.PlaceSong(Place: integer): TSong;
+begin
+  Result := nil;
+  if (Place >= 0) and (Place <= High(Rules.Songs)) then
+    Result := CatSongs.Song[Rules.Songs[Place].Index];
+end;
+
+procedure TParty.QuizOver(Left, Right: integer);
+var
+  I: integer;
+begin
+  for I := 0 to High(Quiz) do
+    Rules.Sung(Quiz[I].Song);
+  Outcome := Rules.Judge(Round, Left, Right);
+  Rules.Book(Round, Outcome);
+  fKept[0] := Default(TPartyScore);
+  fKept[0].Points := Left;
+  fKept[1] := Default(TPartyScore);
+  fKept[1].Points := Right;
+  Save(2);
+  Stage := stResult;
 end;
 
 // the lines that give points, Index: which lines of the song these are
@@ -442,8 +487,12 @@ begin
     if Bad >= 0 then
     begin
       for K := Bad to High(Rules.Songs) - 1 do
+      begin
         Rules.Songs[K] := Rules.Songs[K + 1];
+        fKeys[K] := fKeys[K + 1];
+      end;
       SetLength(Rules.Songs, High(Rules.Songs));
+      SetLength(fKeys, Length(Rules.Songs));
     end;
   until Bad < 0;
   if Length(Offer) = 0 then
@@ -521,6 +570,7 @@ begin
     Stage := stPodium;
     Exit;
   end;
+  CheckQuiz;
   Round := Rules.Draw;
   Event := Rules.DrawEvent(Round);
   fTwice := Round.Twice;
@@ -539,6 +589,9 @@ begin
     Stage := stPodium;
     Exit;
   end;
+  if Round.Kind = rkQuiz then
+    Rules.SkipQuiz;
+  CheckQuiz;
   Round := Rules.Draw;
   Round.Twice := (fTwice or Round.Last) and (Round.Kind <> rkFinal);
   Stage := stCard;
@@ -553,10 +606,18 @@ begin
   Turn := 0;
   Dice := DICE_THROWS;
   fTurboAt := 0.4 + Random * 0.25;
-  OfferSongs(nil);
+  Quiz := nil;
+  Offer := nil;
+  if Round.Kind = rkQuiz then
+  begin
+    Dice := 0;
+    Quiz := PickQuiz(Rules.Songs, fKeys);
+  end
+  else
+    OfferSongs(nil);
   if (Length(Rules.Songs) <= Length(Offer)) or (Round.Kind = rkMystery) then
     Dice := 0; // there are no others, or nobody knows what they are
-  if Length(Offer) = 0 then
+  if (Length(Offer) = 0) and (Length(Quiz) = 0) then
     Exit;
   // both at once, so that they get different colors
   Singers[0] := Round.Who[0].Tag;
@@ -581,7 +642,7 @@ begin
   for I := 0 to Round.Size - 1 do
     Gone := Gone or not Round.Who[I].Here;
   // somebody who came sings along if it is a round for everybody
-  if Gone or ((Round.Kind in [rkBoss, rkPotato]) and (Rules.Present <> Round.Size)) then
+  if Gone or ((Round.Kind in [rkBoss, rkPotato, rkQuiz]) and (Rules.Present <> Round.Size)) then
     Redraw;
 end;
 
@@ -881,7 +942,7 @@ end;
 // with two microphones everybody is in the review, with handed over ones nobody knows who sang a line
 function TParty.CanReview: boolean;
 begin
-  Result := not OneMic and (Round.Kind <> rkSwap) and not IsRelay(Round) and Review.Has(Song);
+  Result := not OneMic and not (Round.Kind in [rkSwap, rkQuiz]) and not IsRelay(Round) and Review.Has(Song);
 end;
 
 // ---------------------------------------------------------------- while singing
@@ -931,6 +992,28 @@ begin
     Result := Format(Language.Translate('UI_PT_AND'), [Round.Who[1].Name, Round.Who[2].Name])
   else
     Result := Language.Translate('UI_PT_REST');
+end;
+
+function TParty.SideNames(N: integer): UTF8String;
+var
+  I: integer;
+  List: array of UTF8String;
+begin
+  List := nil;
+  for I := 0 to Round.Size - 1 do
+    if SideOf(Round, I) = N then
+    begin
+      SetLength(List, Length(List) + 1);
+      List[High(List)] := Round.Who[I].Name;
+    end;
+  Result := '';
+  for I := 0 to High(List) do
+    if I = 0 then
+      Result := List[I]
+    else if I = High(List) then
+      Result := Format(Language.Translate('UI_PT_AND'), [Result, List[I]])
+    else
+      Result := Result + ', ' + List[I];
 end;
 
 // those who share a microphone take turns on the picture

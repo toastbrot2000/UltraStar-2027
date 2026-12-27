@@ -43,7 +43,11 @@ type
       DevID:   TSDL_AudioDeviceID;
       UseName: boolean;
       Wanted:  boolean; // started and not stopped since
+      Opened:  boolean; // was opened since it was started: one that never opened is not "unplugged"
       LastSound, QuietWait, QuietTry: cardinal; // see Tend
+      LostAt: cardinal; // ticks when it was found unplugged, 0 = it is not
+      Before: UTF8String; // the microphones there at that moment, one per line: none of them is this one
+      NextTry, TryWait: cardinal; // a microphone that is there but does not open: less often, see Reopen
       function Present(const AName: UTF8String): boolean;
       function Replacement(out Guess: boolean): UTF8String;
     public
@@ -108,6 +112,7 @@ begin
     DevID := SDL_OpenAudioDevice(devName, 1, @spec, @spec, 0);
     if DevID > 0 then
     begin
+      Opened := true;
       Log.LogStatus('InputDevice "' + Name + '" opened: ' +
                     SDLAudioSpecToStr(spec) + ', ' +
                     IntToStr(spec.samples) + ' samples (' +
@@ -126,6 +131,8 @@ end;
 function TSDLInputDevice.Stop(): boolean;
 begin
   Wanted := false;
+  Opened := false;
+  LostAt := 0;
   if DevID > 0 then
     SDL_CloseAudioDevice(DevID);
   DevID := 0;
@@ -134,8 +141,23 @@ end;
 
 // SDL keeps a device open after it was unplugged, but stops it
 function TSDLInputDevice.Lost: boolean;
+var
+  I: integer;
 begin
-  Result := Wanted and ((DevID <= 0) or (SDL_GetAudioDeviceStatus(DevID) = SDL_AUDIO_STOPPED));
+  Result := Wanted and Opened and ((DevID <= 0) or (SDL_GetAudioDeviceStatus(DevID) = SDL_AUDIO_STOPPED));
+  if not Result then
+    LostAt := 0
+  else if LostAt = 0 then
+  begin
+    // what is plugged in now (another microphone of the same kind that nobody
+    // uses, for example) cannot be this one when it comes back
+    LostAt := Max(1, SDL_GetTicks);
+    Before := '';
+    for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
+      Before := Before + UTF8String(SDL_GetAudioDeviceName(I, 1)) + #10;
+    NextTry := 0;
+    TryWait := 0;
+  end;
 end;
 
 function TSDLInputDevice.Present(const AName: UTF8String): boolean;
@@ -148,6 +170,10 @@ begin
       Exit(true);
 end;
 
+const
+  SWAP_WAIT = 6000; // ms before one of two alike gets the one that came back, see Replacement
+  MAX_TRY_WAIT = 8000;
+
 var
   TwinRound: cardinal = 0; // ticks when two alike were given out again, see Replacement
 
@@ -158,27 +184,22 @@ var
 function TSDLInputDevice.Replacement(out Guess: boolean): UTF8String;
 var
   I, J: integer;
-  Candidate: UTF8String;
-  Free_, Gone: TStringList;
+  Free_, Gone, Now_, Used: TStringList;
   Device: TAudioInputDevice;
 begin
   Result := '';
   Guess := false;
   Free_ := TStringList.Create;
   Gone := TStringList.Create;
+  Now_ := TStringList.Create;
+  Used := TStringList.Create;
   try
     for I := 0 to SDL_GetNumAudioDevices(1) - 1 do
-    begin
-      Candidate := UTF8String(SDL_GetAudioDeviceName(I, 1));
-      if (Candidate = '') or (MicKind(Candidate) <> MicKind(Name)) then
-        Continue;
-      Device := nil;
-      for J := 0 to High(AudioInputProcessor.DeviceList) do
-        if Assigned(AudioInputProcessor.DeviceList[J]) and (AudioInputProcessor.DeviceList[J].Name = Candidate) then
-          Device := AudioInputProcessor.DeviceList[J];
-      if Device = nil then
-        Free_.Add(Candidate);
-    end;
+      Now_.Add(UTF8String(SDL_GetAudioDeviceName(I, 1)));
+    for J := 0 to High(AudioInputProcessor.DeviceList) do
+      if Assigned(AudioInputProcessor.DeviceList[J]) then
+        Used.Add(AudioInputProcessor.DeviceList[J].Name);
+    FreeAlike(Name, Now_, Used, Before, Free_);
     for J := 0 to High(AudioInputProcessor.DeviceList) do
     begin
       Device := AudioInputProcessor.DeviceList[J];
@@ -186,6 +207,13 @@ begin
         Gone.Add(Device.Name);
     end;
     Result := PairAlike(Name, Free_, Gone, Guess);
+    // one of two alike is back, the other one not after a while: better a
+    // microphone that may be on the other singer's place than none
+    if (Result = '') and (Free_.Count = 1) and (Gone.Count >= 2) and (int64(SDL_GetTicks) - int64(LostAt) > SWAP_WAIT) then
+    begin
+      Result := Free_[0];
+      Guess := true;
+    end;
     if Guess then
       TwinRound := SDL_GetTicks
     else if Result <> '' then
@@ -193,6 +221,8 @@ begin
   finally
     Free_.Free;
     Gone.Free;
+    Now_.Free;
+    Used.Free;
   end;
 end;
 
@@ -203,6 +233,8 @@ var
 begin
   Result := false;
   Guess := false;
+  if int64(SDL_GetTicks) < int64(NextTry) then
+    Exit;
   if UseName and not Present(Name) then
   begin
     Other := Replacement(Guess);
@@ -210,11 +242,19 @@ begin
       Exit;
     Log.LogStatus('InputDevice "' + Name + '" is back as "' + Other + '"', 'SDL');
     Name := Other;
+    // the next song looks for it under this name
+    Ini.InputDeviceConfig[CfgIndex].Name := Other;
   end;
   if DevID > 0 then
     SDL_CloseAudioDevice(DevID);
   DevID := 0;
   Result := Start and not Lost;
+  if not Result then
+  begin
+    // there, but it does not open (another program holds it): not every second
+    TryWait := Min(MAX_TRY_WAIT, Max(2000, TryWait * 2));
+    NextTry := SDL_GetTicks + TryWait;
+  end;
   if Result and Guess then
     Guessed := Max(1, SDL_GetTicks);
 end;
@@ -235,7 +275,7 @@ begin
   if not Wanted or (DevID <= 0) then
     Exit;
   Now_ := SDL_GetTicks;
-  if Now_ - LastSound < QUIET then
+  if int64(Now_) - int64(LastSound) < QUIET then
   begin
     QuietWait := 0;
     Exit;

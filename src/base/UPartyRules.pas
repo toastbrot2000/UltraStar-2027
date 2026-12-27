@@ -932,7 +932,7 @@ begin
     // well before the end, so that both have to stop in time; not a round number, that is too easy to guess
     Result.Target := EnsureRange(Round(Sum * (0.4 + Random(20) / 100) / 10) * 10, 1500, 5000);
     if Result.Target mod 500 = 0 then
-      Inc(Result.Target, 130);
+      Inc(Result.Target, IfThen(Result.Target >= 5000, -130, 130));
   end;
 end;
 

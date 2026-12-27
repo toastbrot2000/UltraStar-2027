@@ -1412,6 +1412,15 @@ begin
     AssertTrue('not a round one', X.Target mod 500 <> 0);
     AssertFalse('no double points against a number', X.Turbo);
   end;
+  // very good singers: still at most 5000
+  for I := 0 to High(R.Guests) do
+    R.Guests[I].Usual := 10000;
+  for I := 1 to 50 do
+  begin
+    X := R.Draw;
+    AssertTrue('at most 5000 for the best too', (X.Target >= 1500) and (X.Target <= 5000));
+    AssertTrue(X.Target mod 500 <> 0);
+  end;
   X.Target := 3070;
   J := R.Judge(X, 2900, 3400);
   AssertEquals('below but nearer', 0, J.Winner);

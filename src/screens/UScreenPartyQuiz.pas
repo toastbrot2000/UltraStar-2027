@@ -62,6 +62,8 @@ type
     protected
       procedure Paint; override;
       procedure Key(K: cardinal); override;
+      procedure Clicked(ID: integer); override;
+      procedure Hovered(ID: integer); override;
       function ParseController(Pad: integer; Button: TPadButton; Repeated: boolean): boolean; override;
       procedure Answered(Tag: integer); override;
       function BackSong: TSong; override;
@@ -150,8 +152,12 @@ begin
   if fGame.Phase = qpOver then
     Exit;
   fSong := Party.PlaceSong(fGame.Item.Song);
+  fNotes := nil;
   if (fSong = nil) or not Assigned(fSong.Audio) then
+  begin
+    AudioPlayback.Close; // not the song before
     Exit;
+  end;
   if not Assigned(fSong.Karaoke) or (fSong.Karaoke = PATH_NONE) then
     AudioPlayback.Open(fSong.Path.Append(fSong.Audio), nil)
   else
@@ -198,9 +204,14 @@ var
   Info: TAudioFormatInfo;
   I, K, N: integer;
   A, B: real;
+  Before: TSong;
+  Loaded: boolean;
 begin
   Notes := nil;
-  if fSong.LoadSong(false) and (Length(fSong.Tracks) > 0) then
+  Before := CurrentSong; // LoadSong makes it the current one
+  Loaded := fSong.LoadSong(false);
+  CurrentSong := Before;
+  if Loaded and (Length(fSong.Tracks) > 0) then
     for I := 0 to High(fSong.Tracks[0].Lines) do
       for K := 0 to High(fSong.Tracks[0].Lines[I].Notes) do
         with fSong.Tracks[0].Lines[I].Notes[K] do
@@ -381,6 +392,22 @@ begin
         SDLK_ESCAPE:
           Ask(Tr('UI_QZ_STOP'), Tr('UI_QZ_STOP_INFO'), Tr('UI_QZ_STOP_YES'), ASK_STOP);
       end;
+  end;
+end;
+
+// the covers while choosing, ID 0..3
+procedure TScreenPartyQuiz.Hovered(ID: integer);
+begin
+  if (fGame.Phase = qpPick) and (ID in [0..3]) then
+    fGame.Cursor := ID;
+end;
+
+procedure TScreenPartyQuiz.Clicked(ID: integer);
+begin
+  if (fGame.Phase = qpPick) and (ID in [0..3]) then
+  begin
+    fGame.Cursor := ID;
+    fGame.Choose(ID);
   end;
 end;
 

@@ -139,7 +139,7 @@ end;
 
 procedure TScreenUpNext.DrawPhone;
 var
-  Url, Line: UTF8String;
+  Url, Line, Short, Spaced: UTF8String;
   X, Y, M, RunX: single;
   I, J, Run, N: integer;
   Host: boolean;
@@ -214,7 +214,23 @@ begin
     Paragraph(Tr('UI_PHONE_HOST_INFO'), X, Y + 4, CODE_SIZE, 24, 30, wtLabel, White, 0.85);
     Exit;
   end;
-  if Phone.Where <> '' then
+  Short := Phone.GuestCode;
+  if Short <> '' then
+  begin
+    // no camera, or too far from the TV: the relay's address and a code to type
+    TextMid(FitText(Tr('UI_PHONE_CODE_AT'), CODE_SIZE, 24, wtLabel), X, Y, 24, wtLabel, White, 0.7);
+    Y := Y + 32;
+    TextMid(FitText(Phone.CodeWhere, CODE_SIZE, 26, wtBold), X, Y, 26, wtBold, White);
+    Y := Y + 66;
+    Spaced := '';
+    for I := 1 to Length(Short) do
+      Spaced := Spaced + Short[I] + ' ';
+    // on white like the QR code: readable from the sofa, also over a bright video
+    Box(X, Y - 42, CODE_SIZE, 84, 14, White);
+    TextMid(FitText(Trim(Spaced), CODE_SIZE - 40, 60, wtBold), X + CODE_SIZE / 2, Y, 60, wtBold, RGB($000000), 1, alCenter);
+    Y := Y + 58;
+  end
+  else if Phone.Where <> '' then
     TextMid(FitText(Phone.Where, CODE_SIZE, 24, wtLabel), X, Y, 24, wtLabel, White, 0.7);
   Y := Y + 36;
   N := Phone.Wishes.Count;

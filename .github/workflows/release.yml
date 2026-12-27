@@ -1,0 +1,48 @@
+# A pushed tag like v1.1.0 is built and tested here. The result is a DRAFT release with the
+# installer. Nobody sees it, and no installed game finds it, until it is published by hand.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  version:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag must be the version of the game
+        run: grep -qF "FORK_VERSION = '${GITHUB_REF_NAME#v}'" src/base/UConfig.pas
+
+  linux:
+    needs: version
+    uses: ./.github/workflows/linux.yml
+
+  windows:
+    needs: version
+    uses: ./.github/workflows/windows.yml
+    with:
+      installer: true
+
+  draft:
+    needs: [linux, windows]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: UltraStar-2027-Setup-${{ github.sha }}
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # fails if there is a release for this tag already, nothing is ever replaced
+        run: >-
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --draft
+          --title "UltraStar 2027 ${GITHUB_REF_NAME#v}" --generate-notes
+          "UltraStar-2027-Setup-${GITHUB_REF_NAME#v}.exe"
